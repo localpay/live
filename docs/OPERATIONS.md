@@ -21,6 +21,9 @@
 | GET /api/recordings | 세션 | 검증된 녹화 목록 |
 | POST /api/admin/arm | 관리자 | OBS 송출 키 발급, 60분 |
 | POST /api/admin/demo | 관리자 | 합성 FFmpeg 패턴 |
+| GET /api/admin/diagnostics | 관리자 | 진단 스냅샷 및 이벤트 |
+| GET /api/admin/diagnostics/download | 관리자 | 진단 JSON 다운로드 |
+| POST /api/admin/restart | 관리자 | FFmpeg 작업 재시작, 키 유지 |
 | POST /api/admin/stop | 관리자 | 송출키 폐기, worker 종료 |
 | GET /media/{id}/index.m3u8 및 seg_*.ts | 세션 | 현재 실행 HLS |
 | GET /recordings/{id}.mp4 | 세션 | MP4 및 Range 재생 |
@@ -29,8 +32,8 @@ POST는 X-Komsco-Request: 1 필요. 인증 서비스 POST /internal/auth는 별�
 ## 작업 상태
 idle → obs(arm/auth/ready) → worker start → ready HLS → stop/finalize → idle.
 idle → demo(합성 소스) → ready HLS → stop/finalize → idle.
-MediaMTX 연결 실패 또는 입력 미수신 시 대기, 제한적 백오프(연속 실패 4회) 후 관리자 재준비. 디스크 최저 여유 미달 시 키 폐기 및 작업 중단. 종료는 SIGINT, 8초 후 미종료 시 강제 종료. HLS 임시 저장소는 작업 종료 15초 후 정리; 재기동 시 오래된 실행 경로 정리. 녹화 MP4는 fMP4로 저장 후 ffprobe(영상 코덱/기간 양수) 유효성 확인 시 이름 변경. 재시작 시 partial 파일 재검수; 유효하지 않은 partial은 관리자 수동 검토를 위해 비공개로 보존. 영상 복제 및 보존기간 자동 관리는 구현 전이며 수동 백업과 점검 필요.
-백업: 방송 종료 후 서비스를 중지하고 이름 있는 Docker volume(engine-data)의 recordings, audit.jsonl 및 별도 .env와 설정을 승인된 백업 위치로 암호화 저장. scripts/backup.sh는 Linux/sh 백업 도우미(초기 로그인 이후 audit.log 파일이 있어야 함). 복원은 서비스를 멈춘 상태에서 일치 버전의 볼륨에 백업 경로를 검토 후 풀고 권한 복구; 서비스 기동 후 MP4 재생 확인. 실제 복원 훈련은 사용자 인프라에서 수행. down -v 금지.
+비정상 FFmpeg 종료 및 HLS 갱신 정체 때 15분 이동 시간창 기준 최대 4회 자동 재시도, 한도 도달 시 관리자 수동 재시작. 정상 상태 복귀는 재시도 예산을 즉시 초기화하지 않는다. 입력 단절 시 입력 복귀 대기, 키 만료 시 중지. 제어 서버 재기동 시 메모리 복구 상태와 송출키가 폐기된다. 디스크 최저 여유 미달 시 키 폐기 및 작업 중단. 종료는 SIGINT, 8초 후 미종료 시 강제 종료. HLS 임시 저장소는 작업 종료 15초 후 정리; 재기동 시 오래된 실행 경로 정리. 녹화 MP4는 fMP4로 저장 후 ffprobe(영상 코덱/기간 양수) 유효성 확인 시 이름 변경. 재시작 시 partial 파일 재검수; 유효하지 않은 partial은 관리자 수동 검토를 위해 비공개로 보존. 영상 복제 및 보존기간 자동 관리는 구현 전이며 수동 백업과 점검 필요.
+백업: 방송 종료 후 서비스를 중지하고 이름 있는 Docker volume(engine-data)의 recordings, audit.jsonl, engine-events.jsonl 및 engine-events.jsonl.1 및 별도 .env와 설정을 승인된 백업 위치로 암호화 저장. scripts/backup.sh는 Linux/sh 백업 도우미(초기 로그인 이후 audit.log 파일이 있어야 함). 복원은 서비스를 멈춘 상태에서 일치 버전의 볼륨에 백업 경로를 검토 후 풀고 권한 복구; 서비스 기동 후 MP4 재생 확인. 실제 복원 훈련은 사용자 인프라에서 수행. down -v 금지.
 
 ## 운영 시험
 - 30명 60분: 개별 브라우저 또는 HLS 클라이언트로 새 playlist/segment를 지속 요청, 시작 성공률·재버퍼·회선·CPU·디스크 기록.

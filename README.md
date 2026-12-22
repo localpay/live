@@ -1,4 +1,4 @@
-# KOMSCO Streaming Engine v0.1.0
+# KOMSCO Streaming Engine v0.2.0
 한국조폐공사 사내 방송 엔진의 **단일 채널 PoC**. Wowza 제품을 설치하지 않으며 MediaMTX 1.22.1 및 FFmpeg를 독립 프로세스로 사용한다. 제어 API·송출 승인·실시간 HLS·녹화·재생 웹 콘솔은 자체 코드다.
 
 > 실험실/개발 PC에서 먼저 실행할 것. 기본 HTTP와 RTMP는 localhost 전용이다. 실제 직원 영상 저장·전송 및 사내 전체 공개 전에 TLS, SSO, 개인정보·보안 검토를 수행해야 한다. 이 릴리스는 30명의 장시간 동시 시청을 보장하지 않는다.
@@ -16,21 +16,21 @@ Linux/macOS: Node.js 22+ 및 Docker Compose 설치 후 `sh scripts/install.sh`. 
 ## OBS 실제 송출
 - 관리자 화면에서 **OBS 송출 준비**를 클릭하면 방송별 60분 유효 송출 URL이 1회 표시된다.
 - OBS 설정 → 방송 → 서비스 사용자 지정 → 서버에 표시된 전체 URL을 붙이고 스트림 키는 비워 둔다. (로컬 기본 1935, 변경 시 .env의 RTMP_PORT 일치)
-- H.264 영상 + AAC 오디오, 키프레임 2초(권장), 1080p 30fps 또는 720p 30fps. 기타 코덱은 v0.1 미지원. 인코딩은 OBS에서 수행, 엔진은 stream copy로 HLS 패키징/MP4 녹화한다.
+- H.264 영상 + AAC 오디오, 키프레임 2초(권장), 1080p 30fps 또는 720p 30fps. 기타 코덱은 v0.2 미지원. 인코딩은 OBS에서 수행, 엔진은 stream copy로 HLS 패키징/MP4 녹화한다.
 - 방송 시작 시 MediaMTX 외부 인증 → 엔진 FFmpeg 자동 시작 → 콘솔 HLS 표시. OBS 송출을 종료하거나 콘솔 중지. 콘솔 중지는 송출키를 폐기하고 연결 종료를 요청하며 작업을 정상 종료하도록 시도한다.
-- 입력/작업자 오류 시 제한적 재시작, 새 녹화 파일 생성. 장시간 테스트 패턴을 켜두지 말 것.
+- 입력/작업자 오류 시 자동 복구 및 새 녹화 파일 생성. 관리자 엔진 관제에서 원인 이력과 복구 한도를 확인한다. 장시간 테스트 패턴을 켜두지 말 것.
 - 테스트 패턴은 640×360 H.264/AAC 합성 영상으로 실제 FFmpeg에서 생성하며 RTMP 입력은 통과하지 않는다. 실제 RTMP 검증은 OBS 또는 CLI 통합시험으로 수행.
 
 ## 기술 구조
 - MediaMTX: RTMP 입력, 내부 RTSP 읽기, Control API, 외부 HTTP 인증. PoC에서는 하위 HLS / SRT / WebRTC / 별도 playback을 비활성화.
 - 자체 Node.js API: 세션·역할, 시간제한 송출 키, MediaMTX 인증 콜백 별도 내부 포트, 상태 polling, 프로세스 감독 및 인증 게이트웨이.
 - FFmpeg: RTSP 단일 화질 복사 → HLS(2초 목표, 실제 GOP 의존) 및 fragment MP4 기록. 세그먼트는 고유 실행 ID 사용. 종료 후 ffprobe 확인을 통과한 MP4만 목록에 게시.
-- 시청자: 동일 출처 HLS 세그먼트/MP4 Range 요청마다 세션 체크. v0.1은 2개 공유 역할 비밀번호; 직원별 SSO/방송별 ACL은 차기.
+- 시청자: 동일 출처 HLS 세그먼트/MP4 Range 요청마다 세션 체크. v0.2는 2개 공유 역할 비밀번호; 직원별 SSO/방송별 ACL은 차기.
 - 사용자 화면: 자체 HTML/CSS/JS + 로컬 설치 hls.js. Chrome/Edge 브라우저는 JS player, Safari는 native HLS.
 - 파일 기반 녹화/감사 로그; DB 및 다중 채널은 차기 v0.5. 비정상 종료된 fragment MP4는 엔진 재기동 시 검수 후 게시(검수 실패 파일은 직접 노출하지 않음).
 
 ## GitHub 및 Cloudflare Pages
-1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "KOMSCO Streaming Engine v0.1.0"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
+1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "KOMSCO Streaming Engine v0.2.0"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
 2. Cloudflare Pages에서 해당 GitHub 저장소 연결. Framework preset None, build command `npm run build:preview`, output directory `dist`, root directory 프로젝트 최상단. 빌드 시 Node 22 이상 사용. 실제 GitHub/Cloudflare 계정에 아직 배포하지 않음.
 3. Preview는 명확히 표시된 정적 화면으로 운영 API에 연결하지 않는다. 실제 영상, 직원 DB, 송출키는 클라우드에 올리지 않는다.
 4. `.env`, 데이터 폴더, 영상 파일 제외는 .gitignore 참조. 일반 Cloudflare CDN/공개 Tunnel 영상 전송 기본 제외. 승인 받은 사내 TLS/VPN으로 확장.
@@ -51,6 +51,17 @@ Docker 설치를 쓰지 않는 Linux 개발용: `node scripts/init.mjs --local`,
 - 구성 및 보안 경계는 docs/OPERATIONS.md.
 - 외부 프로젝트는 docs/THIRD_PARTY.md의 고지 참조.
 
+## v0.2 엔진 관제 및 복구
+- 관리자만 **엔진 관제** 메뉴에 접근. HLS 갱신 지연, FFmpeg 진행 정보, 현재 녹화량, 디스크 용량, 제어 프로세스 RSS/누적 CPU 시간, 최근 점검 시각 표시. 전체 시스템 CPU·RAM 또는 실제 시청자 수로 해석하지 않는다.
+- 2초 목표 주기 점검(라우터 응답 등으로 지연 가능), 최초 HLS 생성 25초 유예, 이후 playlist 갱신이 15초 이상 지연되면 정지 후 재시작. OBS 입력 유실 시 입력 재연결 대기.
+- 비정상 종료 및 HLS 정체는 15분 내 최대 4회 자동 재시도. 기본 백오프 3·6·12·24초 + 점검/종료/녹화 검수 시간. 정상 재생으로 바뀌어도 재시도 횟수를 즉시 지우지 않고 이동 시간창으로 관리. 한도 도달 시 관리자 조치 전까지 정지.
+- 수동 재시작은 OBS 키 및 현재 모드를 유지하고 FFmpeg만 재시작. 녹화는 재시작 단위로 분리될 수 있으며 무중단 재생은 보장하지 않는다.
+- 진단 JSON과 최근 최대 120개 타임라인. 고정 이벤트 코드만 기록하며 비밀번호·키·URL·원시 FFmpeg stderr는 포함하지 않는다. 이력 파일은 약 256 KiB 기준 2세대로 순환 보존. 서버 재기동 시 조회 가능하지만 복구 제한 상태 자체는 메모리에만 유지된다.
+- .env 옵션은 .env.example 참조. 방송 키 만료·수동 중지·디스크 부족으로 정지한 경우 자동 복구되지 않는다. 저장공간 조회 실패 시 새 작업 시작을 보류한다.
+- [v0.2 변경사항](docs/V0.2_CHANGELOG.md), [시험 결과](docs/V0.2_TEST_REPORT.md). 기존 v0.1 시험 결과와 화면은 이전 버전 자료이다.
+
 ## 차기 버전
-v0.5: 다중 화질 ABR, 여러 방송 채널 및 편성·검수 승인, SSO·RBAC·DB, FFmpeg 작업 큐, 자동 보존정책.
-v1.0: 300명 60분 부하·사업장 회선·보안 검증, RTMPS/TLS, 운영 복구·관제. PoC 테스트 성공과 실서비스 품질 보장은 구분한다.
+v0.3: 다중 화질 ABR.
+v0.4: 다중 방송 채널.
+v0.5: 직원 포털, SSO/RBAC, 편성·검수 및 운영 DB.
+v1.0: 300명 60분 부하·사업장 회선·보안 검증, RTMPS/TLS, 운영 이중화. PoC 테스트 성공과 실서비스 품질 보장은 구분한다.

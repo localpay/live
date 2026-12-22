@@ -1,10 +1,11 @@
+import {EventEmitter} from 'node:events';
 import {spawn} from 'node:child_process';
 import {mkdir,readdir,stat,rename,rm,statfs} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 export const validId = id => /^[0-9]{13}-[a-f0-9]{8}$/.test(id);
 export function workerArgs({demo,source,id}) {
-  const args=['-hide_banner','-loglevel','warning','-nostdin','-y'];
+  const args=['-hide_banner','-loglevel','warning','-nostdin','-y','-progress','pipe:1','-stats_period','2'];
   if(demo)args.push('-re','-f','lavfi','-i','testsrc2=size=640x360:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=48000');
   else args.push('-rtsp_transport','tcp','-timeout','5000000','-i',source);
   const output = () => demo
@@ -24,9 +25,9 @@ export async function probe(file) {
     proc.on('close',code=>{try{const j=JSON.parse(result),duration=Number(j.format?.duration);end(code===0&&j.streams?.[0]?.codec_name==='h264'&&duration>0?duration:null)}catch{end(null)}});
   });
 }
-export class MediaWorker {
+export class MediaWorker extends EventEmitter {
   constructor({data,secret,api,rtsp,minFree=256}) {
-    Object.assign(this,{data,secret,api,rtsp,minFree});this.child=null;this.current=null;this.finalizing=false;this.starting=false;this.lastError=null;
+    super();Object.assign(this,{data,secret,api,rtsp,minFree});this.child=null;this.current=null;this.finalizing=false;this.starting=false;this.lastError=null;this.stopping=false;this.stopReason=null;this.lastExit=null;this.progress=null;
   }
   async init() {
     await Promise.all(['hls','recordings'].map(x=>mkdir(path.join(this.data,x),{recursive:true})));
@@ -37,7 +38,8 @@ export class MediaWorker {
     // These HLS files are transient, never reuse a previous process's sequence numbers.
     for(const id of await readdir(path.join(this.data,'hls')))if(validId(id))await rm(path.join(this.data,'hls',id),{recursive:true,force:true});
   }
-  async freeMB(){const info=await statfs(this.data);return Math.floor(Number(info.bavail)*Number(info.bsize)/1048576)}
+  async disk(){const info=await statfs(this.data);return {freeMB:Math.floor(Number(info.bavail)*Number(info.bsize)/1048576),totalMB:Math.floor(Number(info.blocks)*Number(info.bsize)/1048576)}}
+  async freeMB(){return (await this.disk()).freeMB}
   async sourceState(){
     try {
       const res=await fetch(this.api+'/v3/paths/list',{headers:{Authorization:'Basic '+Buffer.from('engine:'+this.secret).toString('base64')},signal:AbortSignal.timeout(2000)});
@@ -58,23 +60,40 @@ export class MediaWorker {
       const id=Date.now()+'-'+randomUUID().slice(0,8);
       await mkdir(path.join(this.data,'hls',id),{recursive:true});
       const u=new URL(this.rtsp+'/live');u.username='engine';u.password=this.secret;
-      const proc=spawn('ffmpeg',workerArgs({demo,source:u.toString(),id}),{cwd:this.data,stdio:['ignore','ignore','pipe']});
-      this.child=proc;this.current={id,demo,started:Date.now()};this.lastError=null;
+      const proc=spawn('ffmpeg',workerArgs({demo,source:u.toString(),id}),{cwd:this.data,stdio:['ignore','pipe','pipe']});
+      this.child=proc;this.current={id,demo,started:Date.now()};this.lastError=null;this.stopping=false;this.stopReason=null;this.progress=null;
+      this.emit('event','WORKER_STARTED',id);
+      let buf='',sample={};
+      proc.stdout.on('data',chunk=>{
+        buf+=chunk.toString();if(buf.length>32768)buf='';
+        let i;while((i=buf.indexOf('\n'))>=0){
+          const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+          const [k,v]=line.split('=',2);
+          if(['frame','fps','speed','out_time_us'].includes(k)){
+            const n=Number(String(v).replace(/x$/,''));if(Number.isFinite(n)&&n>=0)sample[k]=n;
+          }else if(k==='progress'){
+            this.progress={...sample,at:Date.now()};sample={};
+          }
+        }
+      });
       // Drain stderr, intentionally do not persist FFmpeg URLs/credentials.
       proc.stderr.resume();
       proc.on('error',()=>{this.lastError='FFmpeg 실행 실패'});
       proc.on('close',async code=>{
+        const expected=this.stopping&&['manual-stop','input-lost','disk-low','key-expired','shutdown','manual-restart'].includes(this.stopReason);
+        this.lastExit={at:Date.now(),id,expected,reason:this.stopReason||'unexpected',code:Number.isInteger(code)?code:null};
+        this.emit('event',expected?'WORKER_STOPPED':'WORKER_EXIT',id);
         this.child=null;this.finalizing=true;
-        try{await this.finalize(id)}catch{this.lastError='녹화 검수 실패'}
-        this.finalizing=false;
-        if(code!==0&&code!==255&&!this.lastError)this.lastError='FFmpeg 작업 종료 (코드 '+code+')';
+        try{this.emit('event',await this.finalize(id)?'RECORDING_FINALIZED':'RECORDING_PENDING',id)}catch{this.lastError='녹화 검수 실패';this.emit('event','RECORDING_PENDING',id)}
+        this.finalizing=false;this.stopping=false;this.stopReason=null;
+        if(!expected&&!this.lastError)this.lastError='FFmpeg 작업 비정상 종료';
         if(this.current?.id===id)this.current=null;
         setTimeout(()=>rm(path.join(this.data,'hls',id),{recursive:true,force:true}).catch(()=>{}),15000).unref();
       });
       return id;
     }finally{this.starting=false}
   }
-  stop(){const proc=this.child;if(proc){proc.kill('SIGINT');setTimeout(()=>{if(this.child===proc)proc.kill('SIGKILL')},8000).unref()}}
+  stop(reason='manual-stop'){const proc=this.child;if(proc&&!this.stopping){this.stopping=true;this.stopReason=reason;proc.kill('SIGINT');setTimeout(()=>{if(this.child===proc)proc.kill('SIGKILL')},8000).unref()}}
   async finalize(id){
     if(!validId(id))return false;
     const partial=path.join(this.data,'recordings',id+'.partial.mp4');
@@ -82,9 +101,14 @@ export class MediaWorker {
     if(!duration)return false;
     await rename(partial,path.join(this.data,'recordings',id+'.mp4'));return true;
   }
-  async playlistReady(){
-    if(!this.current||!this.child||this.finalizing)return false;
-    try{const s=await stat(path.join(this.data,'hls',this.current.id,'index.m3u8'));return Date.now()-s.mtimeMs<15000&&s.size>0}catch{return false}
+  async playlistAge(){
+    if(!this.current||!this.child||this.finalizing)return null;
+    try{const s=await stat(path.join(this.data,'hls',this.current.id,'index.m3u8'));return s.size>0?Math.max(0,Date.now()-s.mtimeMs):null}catch{return null}
+  }
+  async playlistReady(maxAge=15000){const age=await this.playlistAge();return age!==null&&age<maxAge&&!this.stopping}
+  async recordingBytes(){
+    if(!this.current)return 0;
+    return stat(path.join(this.data,'recordings',this.current.id+'.partial.mp4')).then(x=>x.size).catch(()=>0)
   }
   async recordings(){
     const base=path.join(this.data,'recordings'),items=[];

@@ -12,10 +12,10 @@ async function freePort(){return new Promise((resolve,reject)=>{const s=net.crea
 async function wait(fn,timeout=20000){const end=Date.now()+timeout;let last;while(Date.now()<end){try{last=await fn();if(last)return last}catch(e){last=e}await sleep(350)}throw Error('wait timeout: '+String(last))}
 function kill(p){if(!p||p.exitCode!==null||p.signalCode)return Promise.resolve();return new Promise(resolve=>{const t=setTimeout(()=>p.kill('SIGKILL'),12000);p.once('close',()=>{clearTimeout(t);resolve()});p.kill('SIGTERM')})}
 test('worker fixed paths and single quality copy',()=>{assert(validId('1700000000000-aabbccdd'));assert(!validId('../etc'));assert(workerArgs({demo:false,id:'1700000000000-aabbccdd',source:'rtsp://private'}).includes('copy'))});
-test('actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration',{timeout:100000},async t=>{
+test('actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration',{timeout:180000},async t=>{
   const dir=await mkdtemp(path.join(tmpdir(),'komsco-test-')),secret=randomBytes(24).toString('hex'),admin=randomBytes(24).toString('hex'),viewer=randomBytes(24).toString('hex');
   const [port,authPort,apiPort,rtmpPort,rtspPort]=await Promise.all(Array.from({length:5},freePort));const base='http://127.0.0.1:'+port;
-  const env={...process.env,ADMIN_PASSWORD:admin,VIEWER_PASSWORD:viewer,ENGINE_SECRET:secret,ENABLE_TEST_PATTERN:'true',PORT:String(port),AUTH_PORT:String(authPort),DATA_DIR:dir,MEDIAMTX_API:'http://127.0.0.1:'+apiPort,RTSP_BASE:'rtsp://127.0.0.1:'+rtspPort,PUBLIC_RTMP_PORT:String(rtmpPort),MIN_FREE_MB:'10'};
+  const env={...process.env,ADMIN_PASSWORD:admin,VIEWER_PASSWORD:viewer,ENGINE_SECRET:secret,ENABLE_TEST_PATTERN:'true',PORT:String(port),AUTH_PORT:String(authPort),DATA_DIR:dir,MEDIAMTX_API:'http://127.0.0.1:'+apiPort,RTSP_BASE:'rtsp://127.0.0.1:'+rtspPort,PUBLIC_RTMP_PORT:String(rtmpPort),MIN_FREE_MB:'10',WATCHDOG_STALE_MS:'7000',RECOVERY_BASE_MS:'1000'};
   const server=spawn(process.execPath,['apps/api/server.mjs'],{env,stdio:['ignore','pipe','pipe']});let log='';server.stderr.on('data',d=>log+=d);server.stdout.resume();
   let mtx,publisher;
   async function req(p,method='GET',cookie='',body,custom=true){const headers={};if(cookie)headers.Cookie=cookie;if(method==='POST'){headers['Content-Type']='application/json';if(custom)headers['X-Komsco-Request']='1'}return fetch(base+p,{method,headers,body:body===undefined?undefined:JSON.stringify(body)})}
@@ -28,6 +28,13 @@ test('actual FFmpeg media, login, authorization, recording, range, optional real
     assert.equal((await req('/api/login','POST','',{role:'admin',password:'bad'})).status,401);
     const ac=await login('admin',admin),vc=await login('viewer',viewer);
     assert.equal((await req('/api/admin/demo','POST',vc,{})).status,403);
+    assert.equal((await req('/api/admin/diagnostics','GET',vc)).status,403);
+    assert.equal((await req('/api/admin/diagnostics/download','GET',vc)).status,403);
+    assert.equal((await req('/api/admin/restart','POST',vc,{})).status,403);
+    const diag=async()=> (await req('/api/admin/diagnostics','GET',ac)).json();
+    const recoverAfter=async(old,code)=>wait(async()=>{const d=await diag();return d.state==='live'&&d.worker.runId!==old&&d.events.some(e=>e.code===code&&e.runId===old)&&d.events.some(e=>e.code==='RECOVERED'&&e.runId===d.worker.runId)?d:null},45000);
+    const download=await req('/api/admin/diagnostics/download','GET',ac);assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/attachment/);
+    const dump=await download.text();for(const value of [secret,admin,viewer])assert(!dump.includes(value));
     if(process.env.MEDIAMTX_BIN){
       mtx=spawn(process.env.MEDIAMTX_BIN,['infra/mediamtx.yml'],{env:{...process.env,MTX_AUTHHTTPADDRESS:`http://127.0.0.1:${authPort}/internal/auth?key=${secret}`,MTX_APIADDRESS:'127.0.0.1:'+apiPort,MTX_RTMPADDRESS:'127.0.0.1:'+rtmpPort,MTX_RTSPADDRESS:'127.0.0.1:'+rtspPort},stdio:['ignore','pipe','pipe']});
       mtx.stdout.resume();mtx.stderr.on('data',d=>log+=d);
@@ -47,6 +54,10 @@ test('actual FFmpeg media, login, authorization, recording, range, optional real
       const rs=await Promise.all(Array.from({length:30},()=>req(segmentUrl,'GET',vc)));
       assert(rs.every(x=>x.status===200));await Promise.all(rs.map(x=>x.arrayBuffer()));
       console.log('Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed');
+      const old=await diag();process.kill(old.worker.pid,'SIGKILL');
+      const recovered=await recoverAfter(old.worker.runId,'WORKER_EXIT');assert.equal(recovered.recovery.retries,1);assert(recovered.inputReady);
+      assert.equal(publisher.exitCode,null);assert(!(await req('/api/admin/diagnostics/download','GET',ac).then(r=>r.text())).includes(key));
+      console.log('SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key');
       const stop=await cmd('stop',ac);assert.equal(stop.status,200);const result=await stop.json();console.log('stop result:',result.note);await kill(publisher);
       await wait(async()=> (await (await req('/api/recordings','GET',vc)).json()).length>0);
       await wait(async()=>!(await (await req('/api/status','GET',vc)).json()).workerRunning);
@@ -58,7 +69,15 @@ test('actual FFmpeg media, login, authorization, recording, range, optional real
     assert.equal((await req(state.streamUrl)).status,401);const segment=playlist.split('\n').find(x=>x.endsWith('.ts'));assert(segment);
     assert.equal((await req(state.streamUrl.replace('index.m3u8',segment),'GET',vc)).status,200);
     await sleep(2200);
+    const old=await diag();process.kill(old.worker.pid,'SIGSTOP');
+    const recovered=await recoverAfter(old.worker.runId,'HLS_STALLED');assert.equal(recovered.recovery.retries,1);
+    console.log('SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed');
+    assert.equal((await cmd('restart',ac)).status,200);
+    await wait(async()=>{const d=await diag();return d.state==='live'&&d.worker.runId!==recovered.worker.runId&&d.recovery.retries===0},35000);
+    console.log('Manual FFmpeg restart recovered without stopping session');
     assert.equal((await cmd('stop',ac)).status,200);
+    await sleep(5000);assert.equal((await diag()).state,'idle');assert.equal((await diag()).worker.pid,null);
+    console.log('Manual stop prevents automatic resurrection');
     const records=await wait(async()=>{const r=await (await req('/api/recordings','GET',vc)).json();return r.length>=(process.env.MEDIAMTX_BIN?2:1)?r:null});
     const file=records[0];assert(await probe(path.join(dir,'recordings',file.id+'.mp4'))>0);
     assert.equal((await req(file.url)).status,401);

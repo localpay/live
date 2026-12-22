@@ -1,0 +1,32 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@0.2.0 test
+> node --test tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (1.005826ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key
+stop result: 방송 중지 요청 완료
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (73437.285645ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (4.939327ms)
+✔ rolling recovery window frees expired attempts before latch (0.225888ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (138.014377ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 73614.143887
+Chromium desktop/mobile monitor, manual restart, viewer denial, no script errors; passed
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@0.2.0 build:preview
+> node scripts/build-preview.mjs
+
