@@ -1,0 +1,23 @@
+name: Engine checks
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      - run: |
+          curl --fail --location --retry 2 -o /tmp/mediamtx.tar.gz https://github.com/bluenviron/mediamtx/releases/download/v1.22.1/mediamtx_v1.22.1_linux_amd64.tar.gz
+          echo "654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13  /tmp/mediamtx.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/mediamtx-bin && tar -xzf /tmp/mediamtx.tar.gz -C /tmp/mediamtx-bin
+          MEDIAMTX_BIN=/tmp/mediamtx-bin/mediamtx npm test
+      - run: npm run build:preview
+      - run: docker compose config --quiet
+        env:
+          ADMIN_PASSWORD: ci-test-only-admin-password-000000
+          VIEWER_PASSWORD: ci-test-only-viewer-password-00000
+          ENGINE_SECRET: ci-test-only-engine-secret-0000000
