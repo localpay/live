@@ -4,84 +4,31 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readFile,stat,appendFile,mkdir} from 'node:fs/promises';
 import {createReadStream,existsSync} from 'node:fs';
-import {Journal,RecoveryPolicy,intSetting} from '../../services/engine/supervision.mjs';
-import {MediaWorker,validId} from '../../services/engine/media.mjs';
+import {channelEngine} from '../../services/engine/channel.mjs';
+import {PortalStore,validChannel} from '../../services/portal/store.mjs';
+import {validId} from '../../services/engine/media.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const env=process.env,secret=env.ENGINE_SECRET,admin=env.ADMIN_PASSWORD,viewer=env.VIEWER_PASSWORD;
 if([secret,admin,viewer].some(v=>!v||v.length<24)||new Set([secret,admin,viewer]).size!==3)throw Error('Set three distinct secrets of at least 24 characters using scripts/init.mjs');
 const data=path.resolve(env.DATA_DIR||'data'),port=Number(env.PORT||8080),secure=env.SECURE_COOKIE==='true';
 const authPort=Number(env.AUTH_PORT||9001),demoAllowed=env.ENABLE_TEST_PATTERN==='true';
-const worker=new MediaWorker({data,secret,api:env.MEDIAMTX_API||'http://127.0.0.1:9997',rtsp:env.RTSP_BASE||'rtsp://127.0.0.1:8554',minFree:Number(env.MIN_FREE_MB||256)});
-const journal=new Journal(data);
-const policy=new RecoveryPolicy({max:intSetting(env.RECOVERY_MAX,4,1,10),baseMs:intSetting(env.RECOVERY_BASE_MS,3000,1000,30000),windowMs:intSetting(env.RECOVERY_WINDOW_MS,900000,60000,3600000)});
-const grace=intSetting(env.WATCHDOG_START_MS,25000,10000,120000),stale=intSetting(env.WATCHDOG_STALE_MS,15000,5000,120000);
-await worker.init();await journal.init();worker.on('event',(code,id)=>journal.add(code,id));journal.add('CONTROL_STARTED');
 const sessions=new Map(),attempts=new Map();
-let armed=null,source={online:false,ready:false},busy=false,mode='idle',lastNote='',shuttingDown=false;
-let initialPending=false,seenExit=null,readyRun=null,missing=0,previousSource=null,diskState=null,sourceSince=null,lastTick=null,tickError=false;
-const startedAt=Date.now();
-function resetRecovery(){policy.reset();initialPending=true;seenExit=worker.lastExit;readyRun=null;missing=0;}
-function scheduleRecovery(id){initialPending=false;if(policy.schedule()){journal.add('RECOVERY_SCHEDULED',id);lastNote='자동 복구 대기 중';}else{journal.add('CIRCUIT_OPEN',id);lastNote='자동 복구 한도 도달 · 관리자 확인 필요';}}
-async function startWorker(){try{await worker.start(mode==='demo');lastNote='';}catch{journal.add('START_FAILED');scheduleRecovery();}}
 const hash=s=>createHash('sha256').update(String(s??'')).digest();
 const eq=(a,b)=>timingSafeEqual(hash(a),hash(b));
 const token=()=>randomBytes(32).toString('hex');
 function json(res,status,body){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body))}
 function cookie(req){return /(?:^|;\s*)komsco_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1]}
-function session(req){const s=sessions.get(cookie(req));return s&&s.exp>Date.now()?s:null}
+function session(req){const s=sessions.get(cookie(req));return s&&s.exp>Date.now()&&(!s.employee||store.user(s.employee)?.enabled)?s:null}
 function cookieHeader(value,maxAge){return `komsco_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure?'; Secure':''}`}
 async function body(req){let n=0,b='';for await(const c of req){n+=c.length;if(n>8192)throw Error('payload too large');b+=c}return JSON.parse(b||'{}')}
 async function audit(action){await appendFile(path.join(data,'audit.jsonl'),JSON.stringify({at:new Date().toISOString(),action})+'\n').catch(()=>{})}
+await mkdir(data,{recursive:true});
+const store=new PortalStore(data),channels=new Map();
+async function addEngine(id){const channelData=id==='live'?data:path.join(data,'channels',id);await mkdir(channelData,{recursive:true});const engine=await channelEngine({id,data:channelData,secret,env,audit});channels.set(id,engine);return engine}
+for(const c of store.channels())await addEngine(c.id);
+const maintenance=setInterval(()=>{for(const [k,v] of sessions)if(v.exp<=Date.now())sessions.delete(k);for(const [k,v] of attempts)if(v.until<=Date.now())attempts.delete(k)},30000).unref();
+function allowed(s,id){const c=store.channel(id);return Boolean(c&&(s.role==='admin'||c.visibility==='all'));}
 const baseHeaders=res=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")};
-async function status(){
-  const run=worker.current;const ready=mode!=='idle'&&await worker.playlistReady(stale)&&worker.current===run&&!worker.stopping,recovery=policy.snapshot();
-  const engineState=mode==='idle'?(worker.child||worker.finalizing?'stopping':'idle'):policy.blocked?'blocked':worker.stopping?'stopping':ready?'live':recovery.recovering?'recovering':worker.child||worker.finalizing||worker.starting?'starting':mode==='obs'&&!source.ready?'awaiting-input':'starting';
-  return {version:'0.2.0',mode,engineState,engineOnline:source.online,inputReady:source.ready,workerRunning:Boolean(worker.child),recording:Boolean(worker.child&&await worker.recordingBytes()>0),ready,streamUrl:ready?'/media/'+run.id+'/index.m3u8':null,armed:Boolean(armed&&armed.until>Date.now()),publishExpires:armed?.until??null,started:worker.current?.started??null,freeMB:await worker.freeMB().catch(()=>null),note:lastNote||worker.lastError||'',demoAllowed,attemptCount:recovery.retries};
-}
-async function diagnostics(){
-  const statusSnapshot=await status(),disk=await worker.disk().catch(()=>null);
-  return {version:'0.2.0',generatedAt:new Date().toISOString(),state:statusSnapshot.engineState,mode,routerOnline:source.online,inputReady:source.ready,sourceSince,controlUptimeSec:Math.floor((Date.now()-startedAt)/1000),lastTick,controlRssMB:Math.round(process.memoryUsage().rss/1048576),controlCpuSeconds:Math.round((process.cpuUsage().user+process.cpuUsage().system)/10000)/100,worker:{pid:worker.child?.pid??null,runId:worker.current?.id??null,started:worker.current?.started??null,progress:worker.child?worker.progress:null,playlistAgeMs:await worker.playlistAge(),recordingBytes:await worker.recordingBytes()},disk,diskMinimumMB:worker.minFree,recovery:policy.snapshot(),watchdog:{startupMs:grace,staleMs:stale},journalWriteFailed:journal.writeFailed,events:journal.list()};
-}
-async function safeStop(reason,code,note){
-  armed=null;mode='idle';initialPending=false;policy.reset();worker.stop(reason);journal.add(code);lastNote=note;await worker.kick(source.source);
-}
-async function tick(){
-  if(busy||shuttingDown)return;busy=true;
-  try{
-    source=await worker.sourceState();
-    if(!previousSource||source.online!==previousSource.online)journal.add(source.online?'ROUTER_ONLINE':'ROUTER_OFFLINE');
-    if(source.online){if(source.ready&&!sourceSince){sourceSince=Date.now();journal.add('SOURCE_READY');}else if(!source.ready&&sourceSince){sourceSince=null;journal.add('SOURCE_LOST');}}
-    previousSource=source;
-    const disk=await worker.disk().catch(()=>null),state=!disk?'unknown':disk.freeMB<worker.minFree?'low':'ok';
-    if(state!==diskState){if(state==='unknown')journal.add('DISK_UNAVAILABLE');else if(state==='ok'&&diskState)journal.add('DISK_RESTORED');else if(state==='low'&&mode==='idle')journal.add('DISK_LOW');diskState=state;}
-    if(armed&&armed.until<=Date.now())await safeStop('key-expired','KEY_EXPIRED','송출 키 만료');
-    if(mode!=='idle'&&state==='low')await safeStop('disk-low','DISK_LOW','저장공간 부족으로 작업 중지');
-    if(mode!=='idle'){
-      if(mode==='obs'&&source.online){missing=source.ready?0:missing+1;if(missing>=2&&worker.child&&!worker.stopping){worker.stop('input-lost');lastNote='OBS 입력 재연결 대기';}}
-      if(worker.lastExit&&worker.lastExit!==seenExit){
-        const e=worker.lastExit;seenExit=e;
-        if(!e.expected)scheduleRecovery(e.id);
-        else if(e.reason==='input-lost'||e.reason==='manual-restart')initialPending=true;
-      }
-      if(worker.child&&!worker.stopping){
-        const age=await worker.playlistAge(),id=worker.current?.id;
-        if((age===null&&Date.now()-worker.current.started>grace)||(age!==null&&age>=stale)){
-          journal.add('HLS_STALLED',id);lastNote='HLS 갱신 중단 · 복구 준비';worker.stop('watchdog');
-        }else if(age!==null&&age<stale&&readyRun!==id){
-          readyRun=id;journal.add('HLS_READY',id);if(policy.recovering){journal.add('RECOVERED',id);policy.recovered();}lastNote='';
-        }
-      }
-      if(state==='ok'&&(mode==='demo'||(armed&&source.ready))&&!worker.child&&!worker.finalizing&&!worker.starting&&!policy.blocked){
-        if(initialPending){initialPending=false;await startWorker();}
-        else if(policy.consume()){journal.add('RECOVERY_ATTEMPT');await startWorker();}
-      }
-    }
-    for(const [k,v] of sessions)if(v.exp<=Date.now())sessions.delete(k);
-    for(const [k,v] of attempts)if(v.until<=Date.now())attempts.delete(k);
-    lastTick=Date.now();tickError=false;
-  }finally{busy=false}
-}
-const interval=setInterval(()=>tick().catch(()=>{lastNote='상태 조회 오류';if(!tickError){journal.add('TICK_ERROR');tickError=true;}}),2000);
 async function serveFile(req,res,file,mime,range=false){
   const s=await stat(file);if(!s.isFile())throw Error('not found');
   const h={'Content-Type':mime,'Cache-Control':'private, no-store','Accept-Ranges':range?'bytes':'none'};
@@ -102,17 +49,18 @@ const web=http.createServer(async(req,res)=>{
   baseHeaders(res);
   try{
     const u=new URL(req.url,'http://localhost'),p=u.pathname,method=req.method;
-    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'0.2.0'});
+    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'0.5.0'});
     if(method==='POST'&&req.headers['x-komsco-request']!=='1')return json(res,403,{error:'요청 검증 실패'});
     if(p==='/api/login'&&method==='POST'){
       let key=req.socket.remoteAddress||'local',a=attempts.get(key);
       if(a&&a.until>Date.now()&&a.count>=8)return json(res,429,{error:'잠시 후 다시 시도하세요.'});
-      const b=await body(req),role=b.role==='admin'?'admin':b.role==='viewer'?'viewer':null;
-      if(!role||!eq(b.password,role==='admin'?admin:viewer)){if(!a||a.until<=Date.now())a={count:0,until:Date.now()+300000};a.count++;attempts.set(key,a);return json(res,401,{error:'인증 실패'})}
+      const b=await body(req),role=b.role==='admin'?'admin':b.role==='viewer'?'viewer':b.role==='employee'?'employee':null;
+      const employee=role==='employee'?await store.authenticate(b.username,b.password):null;
+      if(!role||(role==='employee'?!employee:role==='viewer'?(env.ALLOW_LEGACY_VIEWER==='false'||!eq(b.password,viewer)):!eq(b.password,admin))){if(!a||a.until<=Date.now())a={count:0,until:Date.now()+300000};a.count++;attempts.set(key,a);return json(res,401,{error:'인증 실패'})}
       if(sessions.size>=1000)return json(res,503,{error:'세션 한도 초과'});
-      sessions.delete(cookie(req));const id=token();sessions.set(id,{role,exp:Date.now()+8*3600000});attempts.delete(key);res.setHeader('Set-Cookie',cookieHeader(id,28800));await audit('login:'+role);return json(res,200,{role});
+      sessions.delete(cookie(req));const id=token();sessions.set(id,{role,employee:employee?.id??null,exp:Date.now()+8*3600000});attempts.delete(key);res.setHeader('Set-Cookie',cookieHeader(id,28800));await audit('login:'+role);return json(res,200,{role,displayName:employee?.name??null});
     }
-    if(p==='/api/session'&&method==='GET')return json(res,200,{role:session(req)?.role??null});
+    if(p==='/api/session'&&method==='GET')return json(res,200,{role:session(req)?.role??null,displayName:session(req)?.employee?store.user(session(req).employee)?.name:null});
     if(p==='/api/logout'&&method==='POST'){sessions.delete(cookie(req));res.setHeader('Set-Cookie',cookieHeader('',0));return json(res,200,{ok:true})}
     if((method==='GET'||method==='HEAD')&&files[p])return await serveFile(req,res,path.join(root,'apps/web',files[p]),p.endsWith('.js')?'text/javascript; charset=utf-8':p.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
     if(p==='/vendor/hls.min.js'&&method==='GET'){
@@ -121,37 +69,43 @@ const web=http.createServer(async(req,res)=>{
       return await serveFile(req,res,f,'text/javascript; charset=utf-8');
     }
     const s=session(req);if(!s)return json(res,401,{error:'로그인 필요'});
-    if(p==='/api/status'&&method==='GET')return json(res,200,await status());
-    if(p==='/api/recordings'&&method==='GET')return json(res,200,await worker.recordings());
-    if(p==='/api/admin/arm'&&method==='POST'&&s.role==='admin'){
-      if(busy||mode!=='idle'||worker.child||worker.finalizing||worker.starting)return json(res,409,{error:'이전 방송 종료 후 준비하세요.'});
-      busy=true;try{source=await worker.sourceState();if(!source.online)return json(res,503,{error:'MediaMTX 연결 불가'});if(source.ready)return json(res,409,{error:'이전 OBS 송출을 종료하세요.'});
-      armed={key:token(),until:Date.now()+3600000};mode='obs';resetRecovery();journal.add('OBS_ARMED');lastNote='OBS 송출 대기';await audit('arm');return json(res,200,{user:'publisher',key:armed.key,expires:armed.until,path:'live',port:Number(env.PUBLIC_RTMP_PORT||1935)});}finally{busy=false}
+    const id=u.searchParams.get('channel')||'live',engine=channels.get(id),isAdmin=s.role==='admin';
+    if(p==='/api/channels'&&method==='GET'){
+      const list=store.channels().filter(c=>allowed(s,c.id)&&channels.has(c.id));return json(res,200,await Promise.all(list.map(async c=>({...c,status:await channels.get(c.id).status()}))));
     }
-    if(p==='/api/admin/demo'&&method==='POST'&&s.role==='admin'){
-      if(!demoAllowed)return json(res,403,{error:'테스트 패턴 비활성'});
-      if(busy||mode!=='idle'||worker.child||worker.finalizing||worker.starting)return json(res,409,{error:'기존 방송 종료 후 실행'});
-      busy=true;try{if(await worker.freeMB()<worker.minFree)return json(res,503,{error:'저장공간 부족'});mode='demo';resetRecovery();lastNote='';journal.add('DEMO_STARTED');initialPending=false;await startWorker();await audit('demo:start');return json(res,200,{ok:true})}finally{busy=false}
+    if(p==='/api/schedule'&&method==='GET')return json(res,200,store.schedules().filter(x=>allowed(s,x.channel)));
+    if(p==='/api/vod'&&method==='GET'){
+      const result=[];for(const [cid,e] of channels){if(!allowed(s,cid))continue;for(const r of await e.worker.recordings()){const meta=store.vod(cid,r.id);if(meta?.published||isAdmin)result.push({...r,channel:cid,url:'/recordings/'+cid+'/'+r.id+'.mp4',title:meta?.title||'방송 녹화',published:!!meta?.published});}}
+      return json(res,200,result.sort((a,b)=>b.created.localeCompare(a.created)));
     }
-    if(p==='/api/admin/stop'&&method==='POST'&&s.role==='admin'){
-      if(busy||worker.starting)return json(res,409,{error:'작업 전환 중, 다시 시도하세요.'});
-      busy=true;try{armed=null;mode='idle';initialPending=false;policy.reset();worker.stop('manual-stop');journal.add('MANUAL_STOP');source=await worker.sourceState();const kicked=await worker.kick(source.source);lastNote=source.ready&&!kicked?'OBS에서 방송 중지도 진행하세요.':'방송 중지 요청 완료';await audit('stop');return json(res,200,{ok:true,note:lastNote})}finally{busy=false}
+    if(p.startsWith('/api/admin/')&&!isAdmin)return json(res,403,{error:'관리자 권한 필요'});
+    if(p==='/api/admin/channels'&&method==='POST'){
+      const b=await body(req);if(channels.size>=8)return json(res,409,{error:'최대 8개 채널'});if(!validChannel(b.id)||channels.has(b.id))return json(res,400,{error:'중복 또는 잘못된 채널 ID'});
+      store.createChannel(b);try{await addEngine(b.id)}catch(e){store.removeChannel(b.id);throw e}await audit('channel:create:'+b.id);return json(res,201,{ok:true});
     }
-    if(p==='/api/admin/diagnostics'&&method==='GET'&&s.role==='admin')return json(res,200,await diagnostics());
-    if(p==='/api/admin/diagnostics/download'&&method==='GET'&&s.role==='admin'){
-      res.setHeader('Content-Disposition','attachment; filename="komsco-engine-diagnostics.json"');return json(res,200,await diagnostics());
+    if(p==='/api/admin/channel-settings'&&method==='POST'){const b=await body(req);store.updateChannel(b);await audit('channel:update:'+b.id);return json(res,200,{ok:true});}
+    if(p==='/api/admin/users'&&method==='GET')return json(res,200,store.users());
+    if(p==='/api/admin/users'&&method==='POST'){const b=await body(req);await store.saveUser(b);for(const [k,v] of sessions)if(v.employee===b.id)sessions.delete(k);await audit('employee:update');return json(res,200,{ok:true});}
+    if(p==='/api/admin/schedule'&&method==='POST'){store.saveSchedule(await body(req));await audit('schedule:update');return json(res,200,{ok:true});}
+    if(p==='/api/admin/vod'&&method==='POST'){
+      const b=await body(req),e=channels.get(b.channel);if(!e||!validId(b.id)||!(await e.worker.recordings()).some(r=>r.id===b.id))return json(res,404,{error:'검증된 녹화 없음'});
+      store.saveVod(b);await audit('vod:'+b.channel+':'+(b.published?'publish':'unpublish'));return json(res,200,{ok:true});
     }
-    if(p==='/api/admin/restart'&&method==='POST'&&s.role==='admin'){
-      if(busy||mode==='idle'||worker.finalizing||worker.starting||worker.stopping)return json(res,409,{error:'재시작할 방송이 없거나 작업 전환 중입니다.'});
-      busy=true;try{if(await worker.freeMB()<worker.minFree)return json(res,503,{error:'저장공간 부족'});resetRecovery();journal.add('MANUAL_RESTART',worker.current?.id);worker.stop('manual-restart');lastNote='관리자 재시작 요청';await audit('restart');return json(res,200,{ok:true,note:lastNote});}finally{busy=false}
+    if(p==='/api/status'&&method==='GET'){if(!engine||!allowed(s,id))return json(res,404,{error:'채널 없음'});return json(res,200,await engine.status());}
+    if(p==='/api/recordings'&&method==='GET'){if(!engine||!allowed(s,id))return json(res,404,{error:'채널 없음'});const list=await engine.worker.recordings();return json(res,200,list.filter(r=>isAdmin||store.vod(id,r.id)?.published).map(r=>({...r,url:'/recordings/'+id+'/'+r.id+'.mp4'})));}
+    if(p.startsWith('/api/admin/')){
+      if(!engine)return json(res,404,{error:'채널 없음'});
+      const name=p.slice('/api/admin/'.length);
+      if(method==='GET'&&['diagnostics','diagnostics/download'].includes(name)){if(name.endsWith('/download'))res.setHeader('Content-Disposition','attachment; filename="komsco-engine-diagnostics.json"');return json(res,200,await engine.diagnostics());}
+      if(method==='POST'&&['arm','demo','stop','restart'].includes(name)){const result=await engine.command(name,await body(req));return json(res,result.status,result.body);}
+      return json(res,404,{error:'작업 없음'});
     }
-    if(p.startsWith('/api/admin/'))return json(res,403,{error:'관리자 권한 필요'});
-    const h=/^\/media\/([^/]+)\/(index\.m3u8|seg_\d{9}\.ts)$/.exec(p);
-    if(h&&validId(h[1])&&(method==='GET'||method==='HEAD')&&h[1]===worker.current?.id)
-      return await serveFile(req,res,path.join(data,'hls',h[1],h[2]),h[2].endsWith('.m3u8')?'application/vnd.apple.mpegurl':'video/mp2t');
-    const r=/^\/recordings\/([^/]+)\.mp4$/.exec(p);
-    if(r&&validId(r[1])&&(method==='GET'||method==='HEAD'))
-      return await serveFile(req,res,path.join(data,'recordings',r[1]+'.mp4'),'video/mp4',true);
+    const h=/^\/media\/([a-z][a-z0-9-]{0,23})\/([^/]+)\/((?:(?:1080p|720p|480p|360p|240p|144p)\/)?(?:master\.m3u8|index\.m3u8|seg_\d{9}\.ts))$/.exec(p);
+    if(h&&allowed(s,h[1])&&validId(h[2])&&(method==='GET'||method==='HEAD')){
+      const e=channels.get(h[1]);if(e?.worker.current?.id===h[2])return await serveFile(req,res,path.join(e.data,'hls',h[2],h[3]),h[3].endsWith('.m3u8')?'application/vnd.apple.mpegurl':'video/mp2t');
+    }
+    const r=/^\/recordings\/(?:([a-z][a-z0-9-]{0,23})\/)?([^/]+)\.mp4$/.exec(p);
+    if(r&&validId(r[2])&&(method==='GET'||method==='HEAD')){const cid=r[1]||'live',e=channels.get(cid);if(e&&allowed(s,cid)&&(isAdmin||store.vod(cid,r[2])?.published))return await serveFile(req,res,path.join(e.data,'recordings',r[2]+'.mp4'),'video/mp4',true);}
     return json(res,404,{error:'찾을 수 없음'});
   }catch(e){if(!res.headersSent)json(res,e.code==='ENOENT'?404:400,{error:e.code==='ENOENT'?'아직 준비되지 않음':'요청 처리 실패'});else res.destroy()}
 });
@@ -160,13 +114,14 @@ const auth=http.createServer(async(req,res)=>{
     const u=new URL(req.url,'http://localhost');
     if(req.method!=='POST'||u.pathname!=='/internal/auth'||!eq(u.searchParams.get('key'),secret))return json(res,403,{error:'Forbidden'});
     const a=await body(req);let allow=false;
-    if(a.user==='engine'&&eq(a.password,secret))allow=a.action==='api'||(a.action==='read'&&a.path==='live'&&a.protocol==='rtsp');
-    if(a.action==='publish'&&a.path==='live'&&a.protocol==='rtmp'&&a.user==='publisher'&&armed&&armed.until>Date.now()&&mode==='obs'&&eq(a.password,armed.key))allow=true;
-    return json(res,allow?200:403,allow&&a.action==='publish'?{expireAt:new Date(armed.until).toISOString()}:{});
+    if(a.user==='engine'&&eq(a.password,secret))allow=a.action==='api'||(a.action==='read'&&channels.has(a.path)&&a.protocol==='rtsp');
+    const expires=channels.get(a.path)?.publish(a);if(expires)allow=true;
+    return json(res,allow?200:403,allow&&expires?{expireAt:new Date(expires).toISOString()}:{});
+
   }catch{return json(res,403,{error:'Forbidden'})}
 });
 web.requestTimeout=10000;auth.requestTimeout=5000;
-web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v0.2 control ready on '+port));
+web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v0.5 control ready on '+port));
 auth.listen(authPort,env.AUTH_BIND||'127.0.0.1');
-async function shutdown(){shuttingDown=true;clearInterval(interval);armed=null;worker.stop('shutdown');web.close();auth.close();const until=Date.now()+11000;while((worker.child||worker.finalizing||worker.starting)&&Date.now()<until)await new Promise(r=>setTimeout(r,200));journal.add('CONTROL_STOPPED');await journal.flush();process.exit(0)}
+let shuttingDown=false;async function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(maintenance);web.close();auth.close();await Promise.all([...channels.values()].map(c=>c.close()));store.close();process.exit(0)}
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);

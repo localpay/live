@@ -8,7 +8,7 @@
 | TCP 9997 | Compose 내부망 | MediaMTX Control API |
 | TCP 9001 | Compose 내부망 | 외부 인증 콜백(엔진 비밀값 필요) |
 
-기본적으로 평문 HTTP/RTMP PoC만 제공한다. LAN에 노출하는 구성을 그대로 쓰지 말 것. HTTPS 내부 도메인/Nginx 게이트웨이, TLS 인증서 신뢰, 세션 Secure 쿠키, RTMPS 입력/주소 설정, 송출 VLAN·방화벽, SSO/직원별 역할과 콘텐츠 권한, 기관 보안심사 반영 후 사내 운영 승인 필요. 엔진 서비스는 HTTPS 역방향 프록시 뒤에서 loopback 유지, SECURE_COOKIE=true 적용. 신뢰 가능한 프록시에서 Host 헤더 제한, CSRF/요청 제한, HLS/MP4 무단 캐시 방지. PoC 인증은 2개의 공유 비밀번호이고 이용자 개별식별 시스템이 아니다. FFmpeg stderr를 폐기하여 인증 URL 로그를 줄였으나 내부 호스트 관리자에게 프로세스 인자가 보일 수 있다.
+기본적으로 평문 HTTP/RTMP PoC만 제공한다. LAN에 노출하는 구성을 그대로 쓰지 말 것. HTTPS 내부 도메인/Nginx 게이트웨이, TLS 인증서 신뢰, 세션 Secure 쿠키, RTMPS 입력/주소 설정, 송출 VLAN·방화벽, SSO/직원별 역할과 콘텐츠 권한, 기관 보안심사 반영 후 사내 운영 승인 필요. 엔진 서비스는 HTTPS 역방향 프록시 뒤에서 loopback 유지, SECURE_COOKIE=true 적용. 신뢰 가능한 프록시에서 Host 헤더 제한, CSRF/요청 제한, HLS/MP4 무단 캐시 방지. PoC는 관리자 공유 비밀번호 및 선택적 시험용 공용 시청자, 사번별 직원 계정을 제공한다. ALLOW_LEGACY_VIEWER=false로 공용 시청자 차단. 실제 기관 SSO/AD·MFA와 세분화된 조직별 인가는 미연동. FFmpeg stderr를 폐기하여 인증 URL 로그를 줄였으나 내부 호스트 관리자에게 프로세스 인자가 보일 수 있다.
 
 ## API (동일 출처)
 | Method/Path | 권한 | 기능 |
@@ -25,9 +25,9 @@
 | GET /api/admin/diagnostics/download | 관리자 | 진단 JSON 다운로드 |
 | POST /api/admin/restart | 관리자 | FFmpeg 작업 재시작, 키 유지 |
 | POST /api/admin/stop | 관리자 | 송출키 폐기, worker 종료 |
-| GET /media/{id}/index.m3u8 및 seg_*.ts | 세션 | 현재 실행 HLS |
-| GET /recordings/{id}.mp4 | 세션 | MP4 및 Range 재생 |
-POST는 X-Komsco-Request: 1 필요. 인증 서비스 POST /internal/auth는 별도 내부 포트 9001과 engine secret URL 검증, 권한별 publish/read/api 구분. 포털 세션은 8시간 이내, 서버 재시작 시 폐기. 시청자는 송출 키 발급 불가. 한 방송의 모든 녹화본은 관리자와 시청자 공통 접근 가능; 콘텐츠 등급별 인가는 도입 전 추가.
+| GET /media/{channel}/{id}/master.m3u8 및 variant playlist/segment | 세션 | 현재 실행 HLS |
+| GET /recordings/{channel}/{id}.mp4 | 세션 | MP4 및 Range 재생 |
+POST는 X-Komsco-Request: 1 필요. 인증 서비스 POST /internal/auth는 별도 내부 포트 9001과 engine secret URL 검증, 권한별 publish/read/api 구분. 포털 세션은 8시간 이내, 서버 재시작 시 폐기. 시청자는 송출 키 발급 불가. 직원과 시청자는 전체 공개 채널 및 관리자 공개 승인된 영상만 접근 가능. 관리자 전용 채널은 HLS와 VOD 모두 접근 차단.
 
 ## 작업 상태
 idle → obs(arm/auth/ready) → worker start → ready HLS → stop/finalize → idle.
@@ -39,3 +39,18 @@ idle → demo(합성 소스) → ready HLS → stop/finalize → idle.
 - 30명 60분: 개별 브라우저 또는 HLS 클라이언트로 새 playlist/segment를 지속 요청, 시작 성공률·재버퍼·회선·CPU·디스크 기록.
 - 300명 목표는 미검증. 서버·WAN 산정 후 통합부하 시험 및 보안승인 필요.
 - 중요 방송은 OBS 로컬 녹화 병행, 원본 백업, 후속 이중화.
+
+## v0.5 포털 API
+기존 상태 및 관리자 방송 명령에 ?channel=<채널ID> (미지정 live). POST arm/demo의 profile은 abr 또는 single.
+| 경로 | 권한 / 기능 |
+|---|---|
+| GET /api/channels | 사용자별 허용 채널 및 상태 |
+| GET /api/schedule | 사용자별 허용 방송 편성 |
+| GET /api/vod | 승인 영상 / 관리자 전체 검증 영상 |
+| POST /api/admin/channels | 채널 등록 |
+| POST /api/admin/channel-settings | 채널 제목, 공개 범위 변경 |
+| GET/POST /api/admin/users | 직원 목록/등록/비밀번호 재설정/중지 |
+| POST /api/admin/schedule | 편성 등록/삭제 |
+| POST /api/admin/vod | 검증된 MP4 공개 승인/취소 |
+사번 계정 비밀번호는 scrypt 임의 salt 해시로 DB 저장되고 관리자에게 반환하지 않음. 관리자 등록 시 사번 및 성명 정확성은 내부 확인 필요. 영상별 공개 승인과 채널 범위 정책을 결합한다. 편성표는 수동 운영용이며 방송 자동 시작 기능은 없다.
+SQLite 및 채널 영상·이력은 /data 전체 백업 대상. 기존 live 폴더의 녹화파일은 그대로 유지되며 업그레이드 후 미공개 상태. 이전 버전으로 롤백할 때 v0.2의 VOD 공개 정책에 유의.

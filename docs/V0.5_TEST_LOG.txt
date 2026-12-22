@@ -1,0 +1,45 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@0.5.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (1.030076ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key
+stop result: 방송 중지 요청 완료
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (73522.69913ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (397.920844ms)
+Actual RTMP ABR master and all 1080p, 720p, 480p playlists/segments passed
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (13183.952484ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (1.704539ms)
+✔ rolling recovery window frees expired attempts before latch (0.157931ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (77.082018ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 87596.674651
+Chromium admin channel creation, schedule, account provisioning, ABR demo, VOD approval, employee-only portal, responsive 390px: passed
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@0.5.0 build:preview
+> node scripts/build-preview.mjs
+
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (445.853046ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 657.771543

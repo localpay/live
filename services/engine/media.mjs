@@ -4,14 +4,20 @@ import {mkdir,readdir,stat,rename,rm,statfs} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 export const validId = id => /^[0-9]{13}-[a-f0-9]{8}$/.test(id);
-export function workerArgs({demo,source,id}) {
+export const variants=demo=>demo?[["360p",360,800],["240p",240,400],["144p",144,200]]:[["1080p",1080,4500],["720p",720,2500],["480p",480,1000]];
+export function workerArgs({demo,source,id,profile="single"}) {
   const args=['-hide_banner','-loglevel','warning','-nostdin','-y','-progress','pipe:1','-stats_period','2'];
   if(demo)args.push('-re','-f','lavfi','-i','testsrc2=size=640x360:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=48000');
   else args.push('-rtsp_transport','tcp','-timeout','5000000','-i',source);
   const output = () => demo
     ? ['-map','0:v:0','-map','1:a:0','-c:v','libx264','-preset','ultrafast','-threads','2','-pix_fmt','yuv420p','-g','50','-keyint_min','50','-sc_threshold','0','-c:a','aac','-b:a','96k']
     : ['-map','0:v:0','-map','0:a:0?','-c','copy'];
-  args.push(...output(),'-f','hls','-hls_time','2','-hls_list_size','6','-hls_delete_threshold','2','-hls_flags','delete_segments+temp_file','-hls_segment_filename',`hls/${id}/seg_%09d.ts`,`hls/${id}/index.m3u8`);
+  if(profile==='abr'){
+    const levels=variants(demo),audio=demo?'1:a:0':'0:a:0';
+    args.push('-filter_complex_threads','1','-filter_complex','[0:v:0]split=3[x0][x1][x2];'+levels.map(([,h],i)=>'[x'+i+']scale=-2:'+h+',setsar=1,fps=25[v'+i+']').join(';'));
+    for(let i=0;i<levels.length;i++){const [,h,rate]=levels[i];args.push('-map','[v'+i+']','-map',audio,'-c:v:'+i,'libx264','-preset:v:'+i,'ultrafast','-threads:v:'+i,'2','-pix_fmt:v:'+i,'yuv420p','-b:v:'+i,rate+'k','-maxrate:v:'+i,rate+'k','-bufsize:v:'+i,(rate*2)+'k','-g:v:'+i,'50','-keyint_min:v:'+i,'50','-sc_threshold:v:'+i,'0','-c:a:'+i,'aac','-b:a:'+i,'96k');}
+    args.push('-f','hls','-hls_time','2','-hls_list_size','6','-hls_delete_threshold','2','-hls_flags','delete_segments+temp_file+independent_segments','-master_pl_name','master.m3u8','-var_stream_map',levels.map(([name],i)=>'v:'+i+',a:'+i+',name:'+name).join(' '),'-hls_segment_filename',`hls/${id}/%v/seg_%09d.ts`,`hls/${id}/%v/index.m3u8`);
+  }else args.push(...output(),'-f','hls' ,'-hls_time','2','-hls_list_size','6','-hls_delete_threshold','2','-hls_flags','delete_segments+temp_file','-hls_segment_filename',`hls/${id}/seg_%09d.ts`,`hls/${id}/index.m3u8`);
   args.push(...output(),'-movflags','+frag_keyframe+empty_moov+default_base_moof','-f','mp4',`recordings/${id}.partial.mp4`);
   return args;
 }
@@ -26,8 +32,8 @@ export async function probe(file) {
   });
 }
 export class MediaWorker extends EventEmitter {
-  constructor({data,secret,api,rtsp,minFree=256}) {
-    super();Object.assign(this,{data,secret,api,rtsp,minFree});this.child=null;this.current=null;this.finalizing=false;this.starting=false;this.lastError=null;this.stopping=false;this.stopReason=null;this.lastExit=null;this.progress=null;
+  constructor({data,secret,api,rtsp,minFree=256,channel="live"}) {
+    super();Object.assign(this,{data,secret,api,rtsp,minFree,channel});this.child=null;this.current=null;this.finalizing=false;this.starting=false;this.lastError=null;this.stopping=false;this.stopReason=null;this.lastExit=null;this.progress=null;
   }
   async init() {
     await Promise.all(['hls','recordings'].map(x=>mkdir(path.join(this.data,x),{recursive:true})));
@@ -44,7 +50,7 @@ export class MediaWorker extends EventEmitter {
     try {
       const res=await fetch(this.api+'/v3/paths/list',{headers:{Authorization:'Basic '+Buffer.from('engine:'+this.secret).toString('base64')},signal:AbortSignal.timeout(2000)});
       if(!res.ok)throw Error('api');
-      const raw=await res.json(),p=(raw.items||[]).find(x=>x.name==='live');
+      const raw=await res.json(),p=(raw.items||[]).find(x=>x.name===this.channel);
       return {online:true,ready:Boolean(p?.ready),source:p?.source??null};
     }catch{return {online:false,ready:false,source:null}}
   }
@@ -52,16 +58,16 @@ export class MediaWorker extends EventEmitter {
     if(!source?.id||!/^rtmp/i.test(source.type??'')||!/^[a-f0-9-]{36}$/i.test(source.id))return false;
     try{const res=await fetch(this.api+'/v3/rtmpconns/kick/'+source.id,{method:'POST',headers:{Authorization:'Basic '+Buffer.from('engine:'+this.secret).toString('base64')},signal:AbortSignal.timeout(2000)});return res.ok}catch{return false}
   }
-  async start(demo=false){
+  async start(demo=false,profile="single"){
     if(this.child||this.finalizing||this.starting)throw Error('기존 작업 종료 중');
     this.starting=true;
     try{
       if(await this.freeMB()<this.minFree)throw Error('저장공간 부족');
       const id=Date.now()+'-'+randomUUID().slice(0,8);
       await mkdir(path.join(this.data,'hls',id),{recursive:true});
-      const u=new URL(this.rtsp+'/live');u.username='engine';u.password=this.secret;
-      const proc=spawn('ffmpeg',workerArgs({demo,source:u.toString(),id}),{cwd:this.data,stdio:['ignore','pipe','pipe']});
-      this.child=proc;this.current={id,demo,started:Date.now()};this.lastError=null;this.stopping=false;this.stopReason=null;this.progress=null;
+      const u=new URL(this.rtsp+'/'+this.channel);u.username='engine';u.password=this.secret;
+      const proc=spawn('ffmpeg',workerArgs({demo,source:u.toString(),id,profile}),{cwd:this.data,stdio:['ignore','pipe','pipe']});
+      this.child=proc;this.current={id,demo,profile,started:Date.now()};this.lastError=null;this.stopping=false;this.stopReason=null;this.progress=null;
       this.emit('event','WORKER_STARTED',id);
       let buf='',sample={};
       proc.stdout.on('data',chunk=>{
@@ -103,7 +109,13 @@ export class MediaWorker extends EventEmitter {
   }
   async playlistAge(){
     if(!this.current||!this.child||this.finalizing)return null;
-    try{const s=await stat(path.join(this.data,'hls',this.current.id,'index.m3u8'));return s.size>0?Math.max(0,Date.now()-s.mtimeMs):null}catch{return null}
+    try{
+      const run=this.current,base=path.join(this.data,'hls',run.id);
+      const names=run.profile==='abr'?variants(run.demo).map(([name])=>name+'/index.m3u8'):['index.m3u8'];
+      if(run.profile==='abr'&&!(await stat(path.join(base,'master.m3u8'))).size)return null;
+      const stats=await Promise.all(names.map(n=>stat(path.join(base,n))));
+      return stats.every(s=>s.size>0)?Math.max(0,...stats.map(s=>Date.now()-s.mtimeMs)):null;
+    }catch{return null}
   }
   async playlistReady(maxAge=15000){const age=await this.playlistAge();return age!==null&&age<maxAge&&!this.stopping}
   async recordingBytes(){

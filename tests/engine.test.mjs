@@ -59,7 +59,7 @@ test('actual FFmpeg media, login, authorization, recording, range, optional real
       assert.equal(publisher.exitCode,null);assert(!(await req('/api/admin/diagnostics/download','GET',ac).then(r=>r.text())).includes(key));
       console.log('SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key');
       const stop=await cmd('stop',ac);assert.equal(stop.status,200);const result=await stop.json();console.log('stop result:',result.note);await kill(publisher);
-      await wait(async()=> (await (await req('/api/recordings','GET',vc)).json()).length>0);
+      await wait(async()=> (await (await req('/api/recordings','GET',ac)).json()).length>0);
       await wait(async()=>!(await (await req('/api/status','GET',vc)).json()).workerRunning);
       await wait(async()=>!(await (await req('/api/status','GET',vc)).json()).inputReady);
     }else console.log('MediaMTX integration not run: set MEDIAMTX_BIN');
@@ -78,10 +78,10 @@ test('actual FFmpeg media, login, authorization, recording, range, optional real
     assert.equal((await cmd('stop',ac)).status,200);
     await sleep(5000);assert.equal((await diag()).state,'idle');assert.equal((await diag()).worker.pid,null);
     console.log('Manual stop prevents automatic resurrection');
-    const records=await wait(async()=>{const r=await (await req('/api/recordings','GET',vc)).json();return r.length>=(process.env.MEDIAMTX_BIN?2:1)?r:null});
+    const records=await wait(async()=>{const r=await (await req('/api/recordings','GET',ac)).json();return r.length>=(process.env.MEDIAMTX_BIN?2:1)?r:null});
     const file=records[0];assert(await probe(path.join(dir,'recordings',file.id+'.mp4'))>0);
     assert.equal((await req(file.url)).status,401);
-    const range=await fetch(base+file.url,{headers:{Cookie:vc,Range:'bytes=0-99'}});assert.equal(range.status,206);assert.equal((await range.arrayBuffer()).byteLength,100);
+    const range=await fetch(base+file.url,{headers:{Cookie:ac,Range:'bytes=0-99'}});assert.equal(range.status,206);assert.equal((await range.arrayBuffer()).byteLength,100);
     console.log('Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed');
     assert.equal((await req('/api/logout','POST',vc,{})).status,200);assert.equal((await req('/api/status','GET',vc)).status,401);
     const recoverDir=path.join(dir,'recovery');await mkdir(path.join(recoverDir,'recordings'),{recursive:true});
