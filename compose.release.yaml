@@ -1,0 +1,3 @@
+services:
+  engine:
+    image: ${DEPLOY_IMAGE:?set immutable GHCR image digest}

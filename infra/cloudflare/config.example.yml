@@ -1,0 +1,13 @@
+# Copy to cloudflare/config.yml, replace all placeholders, never commit credentials.
+tunnel: REPLACE_WITH_APPROVED_TUNNEL_UUID
+credentials-file: /etc/cloudflared/tunnel.json
+ingress:
+  - hostname: approved-stream.example.invalid
+    service: http://engine:8090
+    originRequest:
+      access:
+        required: true
+        teamName: REPLACE_WITH_TEAM_NAME
+        audTag:
+          - REPLACE_WITH_ACCESS_AUDIENCE
+  - service: http_status:404

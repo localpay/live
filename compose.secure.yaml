@@ -1,0 +1,25 @@
+# Use with Docker Compose v2.24.4+ (override tags) only after installing approved certs.
+services:
+  engine:
+    environment:
+      HTTPS_CERT_FILE: /certs/web.crt
+      HTTPS_KEY_FILE: /certs/web.key
+      HTTPS_PORT: 8443
+      SECURE_COOKIE: "true"
+      PUBLIC_RTMP_SCHEME: rtmps
+      PUBLIC_RTMP_PORT: ${RTMPS_PORT:-1936}
+      ALLOW_LEGACY_VIEWER: "false"
+    ports: !override
+      - "${HTTPS_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./certs:/certs:ro
+  mediamtx:
+    environment:
+      MTX_RTMPENCRYPTION: strict
+      MTX_RTMPSADDRESS: :1936
+      MTX_RTMPSERVERKEY: /certs/rtmps.key
+      MTX_RTMPSERVERCERT: /certs/rtmps.crt
+    ports: !override
+      - "${RTMPS_BIND:-127.0.0.1}:${RTMPS_PORT:-1936}:1936"
+    volumes:
+      - ./certs:/certs:ro

@@ -1,5 +1,5 @@
-# KOMSCO Streaming Engine v0.5.0
-한국조폐공사 사내 방송 엔진의 **다중 채널 사내 방송 PoC**. Wowza 제품을 설치하지 않으며 MediaMTX 1.22.1 및 FFmpeg를 독립 프로세스로 사용한다. 제어 API·송출 승인·실시간 HLS·녹화·재생 웹 콘솔은 자체 코드다.
+# KOMSCO Streaming Engine v1.0.0 RC
+한국조폐공사 사내 방송 엔진의 **다중 채널 사내 방송 운영 준비 버전**. Wowza 제품을 설치하지 않으며 MediaMTX 1.22.1 및 FFmpeg를 독립 프로세스로 사용한다. 제어 API·송출 승인·실시간 HLS·녹화·재생 웹 콘솔은 자체 코드다.
 
 > 실험실/개발 PC에서 먼저 실행할 것. 기본 HTTP와 RTMP는 localhost 전용이다. 실제 직원 영상 저장·전송 및 사내 전체 공개 전에 TLS, SSO, 개인정보·보안 검토를 수행해야 한다. 이 릴리스는 30명의 장시간 동시 시청을 보장하지 않는다.
 
@@ -30,7 +30,7 @@ Linux/macOS: Node.js 22.13+ 및 Docker Compose 설치 후 `sh scripts/install.sh
 - 파일 기반 녹화/감사 로그, SQLite 직원·채널·편성·VOD DB. 비정상 종료된 fragment MP4는 엔진 재기동 시 검수 후 관리자 목록에 등록(검수 실패 파일은 직접 노출하지 않음).
 
 ## GitHub 및 Cloudflare Pages
-1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "KOMSCO Streaming Engine v0.5.0"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
+1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "KOMSCO Streaming Engine v1.0.0 RC"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
 2. Cloudflare Pages에서 해당 GitHub 저장소 연결. Framework preset None, build command `npm run build:preview`, output directory `dist`, root directory 프로젝트 최상단. 빌드 시 Node 22 이상 사용. 실제 GitHub/Cloudflare 계정에 아직 배포하지 않음.
 3. Preview는 명확히 표시된 정적 화면으로 운영 API에 연결하지 않는다. 실제 영상, 직원 DB, 송출키는 클라우드에 올리지 않는다.
 4. `.env`, 데이터 폴더, 영상 파일 제외는 .gitignore 참조. 일반 Cloudflare CDN/공개 Tunnel 영상 전송 기본 제외. 승인 받은 사내 TLS/VPN으로 확장.
@@ -68,5 +68,14 @@ Docker 설치를 쓰지 않는 Linux 개발용: `node scripts/init.mjs --local`,
 - 백업: 방송 및 엔진 정지 후 전체 데이터 볼륨과 .env를 승인된 위치에 암호화 보관. scripts/backup.sh는 데이터 볼륨만 tar로 저장(암호화는 별도). 복원시 DB와 영상 함께 복원.
 - 시험 및 변경 상세: docs/V0.5_CHANGELOG.md, docs/V0.5_TEST_REPORT.md. 이전 버전 자료는 과거 시험 기록.
 
-## 차기 버전
-v1.0: 실 SSO, TLS/RTMPS, 권한 세분화, 운영 이중화, 300명 60분 부하·사업장 회선·보안/개인정보 검증, 보존 정책. PoC 테스트 성공과 실서비스 품질 보장을 구분한다.
+## 운영 승인 전 남은 과제
+ 실 SSO, TLS/RTMPS, 권한 세분화, 운영 이중화, 300명 60분 부하·사업장 회선·보안/개인정보 검증, 보존 정책. PoC 테스트 성공과 실서비스 품질 보장을 구분한다.
+
+## v1.0.0 RC 운영 강화
+- 부서·사업장 AND/OR 범위 ACL, 승인 이메일과 채널 외부 접근 설정.
+- HTTPS/RTMPS secure profile(승인 인증서 필요), Cloudflare Access 토큰 검증 외부 전용 listener(실계정 미연동).
+- 보존기간·저장 목표 관리, 기본 자동 삭제 비활성, 공개 및 최근 영상 보호.
+- 오프라인 체크섬 복제본 및 수동 승격용 대기 서버 쓰기 차단(자동/무중단 HA 아님).
+- GitHub Actions 이미지 검증/빌드/GHCR digest 및 승인 배포 workflow, 실제 계정 및 runner 구성 필요.
+- 밝은 UI와 독자 SVG 아이콘. 320개 독립 세션 HLS 부하 시험 스크립트.
+상세 설정: [v1.0 운영 가이드](docs/V1.0_OPERATIONS.md), [시험 결과](docs/V1.0_TEST_REPORT.md).

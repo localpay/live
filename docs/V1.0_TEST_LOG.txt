@@ -1,0 +1,64 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.0.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (1.29929ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key
+stop result: 방송 중지 요청 완료
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (73133.095049ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (280.874608ms)
+Actual RTMP ABR master and all 1080p, 720p, 480p playlists/segments passed
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (11113.187734ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (1.102515ms)
+✔ rolling recovery window frees expired attempts before latch (0.284142ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (100.619216ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 85074.116339
+✔ scope AND, migration, external allowlist, retention protects public/partial and checksummed offline restore (141.793638ms)
+✔ Cloudflare JWT signature, issuer, audience, expiry, algorithm and missing token fail closed (30.122917ms)
+HTTPS + actual RTMPS publisher + scoped HLS passed
+Offline snapshot, fenced standby write denial and manually promoted demo HLS passed
+✔ real HTTPS with verified local certificate; RTMPS strict mode; scoped HLS access and standby write fence (24575.38311ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25013.676827
+{
+  "viewers": 320,
+  "distinctSessions": 320,
+  "peakInFlight": 320,
+  "seconds": 30,
+  "rounds": 15,
+  "playlistAndSegmentSuccess": 4800,
+  "failures": 0,
+  "successPercent": 100,
+  "distinctSegments": 15,
+  "totalMiB": 389.96,
+  "throughputMbps": 109.03,
+  "p95CycleMs": 921,
+  "errors": {}
+}
+Chromium admin channel creation, schedule, account provisioning, ABR demo, VOD approval, employee-only portal, responsive 390px, storage policy and bright SVG navigation: passed
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.0.0 build:preview
+> node scripts/build-preview.mjs
+

@@ -1,12 +1,9 @@
-# KOMSCO Streaming Engine v0.3~v0.5 누적 패치
-대상: v0.2.0 적용 완료 프로젝트. 중간 v0.3/v0.4 별도 설치 없이 v0.5.0으로 갱신.
-1. 관리자 방송 중지 → OBS 종료 → STOP.cmd. 기존 프로젝트/.env 및 전체 Docker 데이터 볼륨 백업.
-2. 패치 ZIP의 내용(숨김 파일 포함)을 기존 INSTALL.cmd가 있는 프로젝트 루트에 덮어쓰기. .env와 데이터는 포함하지 않음.
-3. INSTALL.cmd 또는 docker compose up -d --build 실행(기존 이미지 재빌드 필요).
-4. http://127.0.0.1:8080 관리자 로그인 → v0.5.0 확인.
-5. 방송 포털에서 채널 등록/선택, 대시보드에서 ABR 테스트 패턴 시작, 관제, 방송 중지, 녹화 보관함에서 검수 및 공개.
-6. 직원 계정 관리에서 사번/성명/초기 비밀번호(12자 이상)를 등록한 뒤 임직원 역할로 로그인. 공용 시청자 계정은 시험용이며 .env에 ALLOW_LEGACY_VIEWER=false를 추가해 비활성화 가능.
-7. 편성표는 방송 일정을 안내하며 실제 송출은 관리자 및 OBS가 수동 시작.
-8. 기존 녹화본은 관리자에게 보존되며 공개 승인 후 시청 가능. 신규 채널 및 포털 DB는 기존 볼륨에 생성.
-9. Private GitHub 저장소에 변경 커밋, Cloudflare Pages 빌드(정적 미리보기만) 갱신. DB, 영상, .env를 절대로 게시하지 않음.
-롤백은 방송 중지 후 이전 소스 및 백업된 데이터의 호환성 확인 후 적용. 구 버전은 영상 공개 승인 정책을 적용하지 않으므로 구버전 운영 전 접근 제한 확인. down -v 금지.
+# KOMSCO Streaming Engine v1.0.0 RC 누적 운영 강화 패치
+대상: v0.5.0 프로젝트. 변경 파일만 제공. 신규 설치 ZIP 아님.
+1. 방송 종료, 기존 실행 프로필에 해당하는 compose stop 또는 STOP.cmd. .env, DB와 녹화 볼륨 및 원본 소스의 승인 백업 필수. down -v 금지.
+2. 압축 해제 후 INSTALL.cmd가 있는 기존 프로젝트 루트에 전체 덮어쓰기(숨김 폴더 포함). 실제 .env, certs, 영상, DB 포함하지 않음.
+3. 개발 확인: INSTALL.cmd 또는 docker compose up -d --build. 기존 .env 유지. localhost PoC에서만 사용.
+4. 운영 승인 인증서 설치 후 START_SECURE.cmd 또는 docker compose -f compose.yaml -f compose.secure.yaml up -d --build. 운영 프로필에서 기본 START.cmd 사용 금지. 기본 HTTPS 8443, RTMPS 1936. 승인된 인증서 이름으로 접속.
+5. 관리자 → 직원 계정 관리에서 부서/사업장 등록 → 방송 포털 채널 설정에서 공개 범위 지정. 기존 all 유지. 저장소 관리에서 보존 정책 검토 및 백업 후 명시 활성화.
+6. 실제 Cloudflare, GitHub Actions/GHCR 및 HA 배포는 docs/V1.0_OPERATIONS.md의 선행 승인·인프라 설정에 따라 별도 진행.
+7. rollback 시 DB와 영상 및 소스 전체 백업 복원. DB 열 추가 마이그레이션이 있어 기존 v0.5 코드만 덮어쓰는 rollback 금지.
