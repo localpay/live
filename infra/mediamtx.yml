@@ -1,0 +1,24 @@
+# MediaMTX v1.22.1. Only RTMP and TCP RTSP are enabled in this localhost PoC.
+logLevel: warn
+authMethod: http
+authHTTPAddress: http://engine:9001/internal/auth
+authHTTPExclude: []
+api: true
+apiAddress: :9997
+metrics: false
+rtsp: true
+rtspTransports: [tcp]
+rtspAddress: :8554
+rtmp: true
+rtmpAddress: :1935
+rtmpEncryption: "no"
+hls: false
+webrtc: false
+srt: false
+moq: false
+pathDefaults:
+  source: publisher
+  overridePublisher: false
+  record: false
+paths:
+  live:

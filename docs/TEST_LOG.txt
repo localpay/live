@@ -1,0 +1,18 @@
+
+> komsco-streaming-engine@0.1.0 test
+> node --test tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (1.156626ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+stop result: 방송 중지 요청 완료
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (25782.860612ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26184.444836

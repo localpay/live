@@ -1,0 +1,44 @@
+services:
+  engine:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run node scripts/init.mjs}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?run node scripts/init.mjs}
+      ENGINE_SECRET: ${ENGINE_SECRET:?run node scripts/init.mjs}
+      ENABLE_TEST_PATTERN: ${ENABLE_TEST_PATTERN:-true}
+      PUBLIC_RTMP_PORT: ${RTMP_PORT:-1935}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      MIN_FREE_MB: ${MIN_FREE_MB:-256}
+      MEDIAMTX_API: http://mediamtx:9997
+      RTSP_BASE: rtsp://mediamtx:8554
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    volumes:
+      - engine-data:/data
+    networks: [media]
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+  mediamtx:
+    image: bluenviron/mediamtx:1.22.1
+    restart: unless-stopped
+    depends_on:
+      engine:
+        condition: service_healthy
+    environment:
+      MTX_AUTHHTTPADDRESS: http://engine:9001/internal/auth?key=${ENGINE_SECRET:?run node scripts/init.mjs}
+    ports:
+      - "${RTMP_BIND:-127.0.0.1}:${RTMP_PORT:-1935}:1935"
+    volumes:
+      - ./infra/mediamtx.yml:/mediamtx.yml:ro
+    networks: [media]
+volumes:
+  engine-data:
+networks:
+  media:

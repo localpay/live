@@ -1,0 +1,38 @@
+# 운영 및 보안 경계
+## 포트
+| 포트 | 기본 노출 | 용도 |
+|---|---|---|
+| TCP 8080 | 호스트 127.0.0.1 | 웹 UI, 세션·미디어 게이트웨이, API |
+| TCP 1935 | 호스트 127.0.0.1 | OBS PoC RTMP |
+| TCP 8554 | Compose 내부망 | FFmpeg RTSP TCP |
+| TCP 9997 | Compose 내부망 | MediaMTX Control API |
+| TCP 9001 | Compose 내부망 | 외부 인증 콜백(엔진 비밀값 필요) |
+
+기본적으로 평문 HTTP/RTMP PoC만 제공한다. LAN에 노출하는 구성을 그대로 쓰지 말 것. HTTPS 내부 도메인/Nginx 게이트웨이, TLS 인증서 신뢰, 세션 Secure 쿠키, RTMPS 입력/주소 설정, 송출 VLAN·방화벽, SSO/직원별 역할과 콘텐츠 권한, 기관 보안심사 반영 후 사내 운영 승인 필요. 엔진 서비스는 HTTPS 역방향 프록시 뒤에서 loopback 유지, SECURE_COOKIE=true 적용. 신뢰 가능한 프록시에서 Host 헤더 제한, CSRF/요청 제한, HLS/MP4 무단 캐시 방지. PoC 인증은 2개의 공유 비밀번호이고 이용자 개별식별 시스템이 아니다. FFmpeg stderr를 폐기하여 인증 URL 로그를 줄였으나 내부 호스트 관리자에게 프로세스 인자가 보일 수 있다.
+
+## API (동일 출처)
+| Method/Path | 권한 | 기능 |
+|---|---|---|
+| GET /healthz | 공개(local only) | 자체 API 기동 |
+| POST /api/login | 공개(local only) | 로그인, HttpOnly·SameSite Strict 세션 쿠키 |
+| GET /api/session | 공개 | 현재 역할 |
+| POST /api/logout | 인증 | 세션 폐기 |
+| GET /api/status | 세션 | MediaMTX, 입력, 작업자, HLS 및 저장공간 상태 |
+| GET /api/recordings | 세션 | 검증된 녹화 목록 |
+| POST /api/admin/arm | 관리자 | OBS 송출 키 발급, 60분 |
+| POST /api/admin/demo | 관리자 | 합성 FFmpeg 패턴 |
+| POST /api/admin/stop | 관리자 | 송출키 폐기, worker 종료 |
+| GET /media/{id}/index.m3u8 및 seg_*.ts | 세션 | 현재 실행 HLS |
+| GET /recordings/{id}.mp4 | 세션 | MP4 및 Range 재생 |
+POST는 X-Komsco-Request: 1 필요. 인증 서비스 POST /internal/auth는 별도 내부 포트 9001과 engine secret URL 검증, 권한별 publish/read/api 구분. 포털 세션은 8시간 이내, 서버 재시작 시 폐기. 시청자는 송출 키 발급 불가. 한 방송의 모든 녹화본은 관리자와 시청자 공통 접근 가능; 콘텐츠 등급별 인가는 도입 전 추가.
+
+## 작업 상태
+idle → obs(arm/auth/ready) → worker start → ready HLS → stop/finalize → idle.
+idle → demo(합성 소스) → ready HLS → stop/finalize → idle.
+MediaMTX 연결 실패 또는 입력 미수신 시 대기, 제한적 백오프(연속 실패 4회) 후 관리자 재준비. 디스크 최저 여유 미달 시 키 폐기 및 작업 중단. 종료는 SIGINT, 8초 후 미종료 시 강제 종료. HLS 임시 저장소는 작업 종료 15초 후 정리; 재기동 시 오래된 실행 경로 정리. 녹화 MP4는 fMP4로 저장 후 ffprobe(영상 코덱/기간 양수) 유효성 확인 시 이름 변경. 재시작 시 partial 파일 재검수; 유효하지 않은 partial은 관리자 수동 검토를 위해 비공개로 보존. 영상 복제 및 보존기간 자동 관리는 구현 전이며 수동 백업과 점검 필요.
+백업: 방송 종료 후 서비스를 중지하고 이름 있는 Docker volume(engine-data)의 recordings, audit.jsonl 및 별도 .env와 설정을 승인된 백업 위치로 암호화 저장. scripts/backup.sh는 Linux/sh 백업 도우미(초기 로그인 이후 audit.log 파일이 있어야 함). 복원은 서비스를 멈춘 상태에서 일치 버전의 볼륨에 백업 경로를 검토 후 풀고 권한 복구; 서비스 기동 후 MP4 재생 확인. 실제 복원 훈련은 사용자 인프라에서 수행. down -v 금지.
+
+## 운영 시험
+- 30명 60분: 개별 브라우저 또는 HLS 클라이언트로 새 playlist/segment를 지속 요청, 시작 성공률·재버퍼·회선·CPU·디스크 기록.
+- 300명 목표는 미검증. 서버·WAN 산정 후 통합부하 시험 및 보안승인 필요.
+- 중요 방송은 OBS 로컬 녹화 병행, 원본 백업, 후속 이중화.
