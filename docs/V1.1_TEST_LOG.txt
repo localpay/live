@@ -1,0 +1,63 @@
+KOMSCO Streaming Engine v1.1.0 verification
+
+=== regression ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.1.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (0.895029ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key
+stop result: 방송 중지 요청 완료
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (73489.205692ms)
+✔ scope AND, migration, external allowlist, retention protects public/partial and checksummed offline restore (96.63516ms)
+✔ Cloudflare JWT signature, issuer, audience, expiry, algorithm and missing token fail closed (61.276382ms)
+HTTPS + actual RTMPS publisher + scoped HLS passed
+Offline snapshot, fenced standby write denial and manually promoted demo HLS passed
+✔ real HTTPS with verified local certificate; RTMPS strict mode; scoped HLS access and standby write fence (21934.729833ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (21.81835ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (459.554606ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (235.588501ms)
+Actual RTMP ABR master and all 1080p, 720p, 480p playlists/segments passed
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (13669.157207ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (1.822078ms)
+✔ rolling recovery window frees expired attempts before latch (0.333938ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (80.654835ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 110709.708761
+
+=== final-api ===
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (21.721704ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (512.71702ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 651.842915
+
+=== final-ui ===
+3 browser participants; six directed inbound audio/video streams verified by WebRTC RTP bytes and decoded frames.
+Lobby admission, chat, hand raise, lock, host end, peer teardown and mobile layout passed
+
+=== final-preview ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.1.0 build:preview
+> node scripts/build-preview.mjs
+
