@@ -15,3 +15,9 @@ Official implementation references:
 - https://ffmpeg.org/ffmpeg-formats.html#hls-2
 - https://developers.cloudflare.com/pages/configuration/git-integration/
 - https://developers.cloudflare.com/fundamentals/reference/policies-compliances/delivering-videos-with-cloudflare/
+
+v1.5 additions (source patch contains no upstream binaries):
+- LiveKit server v1.9.0, livekit-client 2.15.4, livekit-server-sdk 2.13.3: Apache-2.0; upstream https://github.com/livekit/livekit and https://github.com/livekit/client-sdk-js and https://github.com/livekit/node-sdks . Preserve licenses/NOTICE from actual packaged SDK.
+- Optional LiveKit Egress and Redis images: verify actual pinned release licensing, security and distribution conditions with institution before deployment.
+- Playwright 1.62.1: Apache-2.0 dev-only; Chromium has its own third-party license notices.
+- STT and AI model/service are external to this source package; check actual model and runtime licenses.

@@ -1,0 +1,21 @@
+# Copy to meeting-secrets/livekit.yaml; replace all placeholders. Do not commit.
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  node_ip: APPROVED_REACHABLE_MEDIA_IP
+redis:
+  address: redis:6379
+  password: REPLACE_WITH_REDIS_PASSWORD
+keys:
+  REPLACE_WITH_API_KEY: REPLACE_WITH_32_PLUS_CHAR_SECRET
+# TURN TLS requires approved certificate, domain, TLS ports and routing.
+# turn:
+#   enabled: true
+#   domain: turn.example.invalid
+#   tls_port: 5349
+#   cert_file: /certs/turn.crt
+#   key_file: /certs/turn.key

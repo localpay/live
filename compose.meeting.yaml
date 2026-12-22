@@ -1,0 +1,21 @@
+# Optional single-node SFU/Redis. Set approved public WSS reverse proxy and firewall first.
+# docker compose -f compose.yaml -f compose.secure.yaml -f compose.meeting.yaml up -d --build
+services:
+  livekit:
+    image: livekit/livekit-server:v1.9.0
+    command: ["--config", "/etc/livekit/config.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./meeting-secrets/livekit.yaml:/etc/livekit/config.yaml:ro
+    networks: [media]
+    ports:
+      - "${SFU_SIGNAL_BIND:-127.0.0.1}:7880:7880"
+      - "${SFU_MEDIA_BIND:-127.0.0.1}:7881:7881/tcp"
+      - "${SFU_MEDIA_BIND:-127.0.0.1}:7882:7882/udp"
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "/etc/redis/redis.conf"]
+    restart: unless-stopped
+    volumes:
+      - ./meeting-secrets/redis.conf:/etc/redis/redis.conf:ro
+    networks: [media]

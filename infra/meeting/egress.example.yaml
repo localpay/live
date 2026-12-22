@@ -1,0 +1,10 @@
+# Copy to meeting-secrets/egress.yaml; replace placeholders.
+api_key: REPLACE_WITH_API_KEY
+api_secret: REPLACE_WITH_32_PLUS_CHAR_SECRET
+ws_url: ws://livekit:7880
+redis:
+  address: redis:6379
+  password: REPLACE_WITH_REDIS_PASSWORD
+log_level: info
+# Configure local file output (/data/meeting-recordings) and permissions before use.
+# Follow official egress deployment requirements for Chromium sandbox and CPU.

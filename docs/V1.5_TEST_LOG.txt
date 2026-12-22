@@ -1,0 +1,119 @@
+KOMSCO Streaming Engine v1.5.0 — verification logs
+
+=== final-regression ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.5.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (0.933822ms)
+Real MediaMTX -> RTSP -> FFmpeg HLS; 30 parallel authenticated segment fetches passed
+SIGKILL during actual OBS-compatible RTMP: recovered HLS with same publisher, diagnostics contain no key
+stop result: 방송 중지 요청 완료
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (78172.463966ms)
+✔ scope AND, migration, external allowlist, retention protects public/partial and checksummed offline restore (295.334932ms)
+✔ Cloudflare JWT signature, issuer, audience, expiry, algorithm and missing token fail closed (53.777339ms)
+HTTPS + actual RTMPS publisher + scoped HLS passed
+Offline snapshot, fenced standby write denial and manually promoted demo HLS passed
+✔ real HTTPS with verified local certificate; RTMPS strict mode; scoped HLS access and standby write fence (25563.559458ms)
+LiveKit SDK Twirp HTTP contract and signed JWT grant verified; fake Twirp endpoint, not SFU RTP test.
+✔ v1.2 SFU real SDK token/grants, Twirp transport contract, waiting admission, external scope and reconciliation (122.645381ms)
+✔ v1.3–1.4 persistent booking, file isolation, whiteboard, speech adapter, AI review and retention (33.597488ms)
+Egress state machine verified with simulated worker; actual FFmpeg MP4 and ffprobe checked; no actual LiveKit recording/RTMP relay.
+✔ v1.5 recording and broadcast workflow with simulated SFU egress, actual MP4 probe and expiry (479.400621ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (207.079145ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (905.997384ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (513.685286ms)
+Actual RTMP ABR master and all 1080p, 720p, 480p playlists/segments passed
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (15706.626815ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (1.156173ms)
+✔ rolling recovery window frees expired attempts before latch (1.521757ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (287.866855ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 123672.079942
+
+=== last-targeted ===
+LiveKit SDK Twirp HTTP contract and signed JWT grant verified; fake Twirp endpoint, not SFU RTP test.
+✔ v1.2 SFU real SDK token/grants, Twirp transport contract, waiting admission, external scope and reconciliation (535.582573ms)
+✔ v1.3–1.4 persistent booking, file isolation, whiteboard, speech adapter, AI review and retention (47.469218ms)
+Egress state machine verified with simulated worker; actual FFmpeg MP4 and ffprobe checked; no actual LiveKit recording/RTMP relay.
+✔ v1.5 recording and broadcast workflow with simulated SFU egress, actual MP4 probe and expiry (592.999521ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (99.024451ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (1130.205531ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2252.036446
+
+=== last-new ===
+LiveKit SDK Twirp HTTP contract and signed JWT grant verified; fake Twirp endpoint, not SFU RTP test.
+✔ v1.2 SFU real SDK token/grants, Twirp transport contract, waiting admission, external scope and reconciliation (791.303838ms)
+✔ v1.3–1.4 persistent booking, file isolation, whiteboard, speech adapter, AI review and retention (112.891634ms)
+Egress state machine verified with simulated worker; actual FFmpeg MP4 and ffprobe checked; no actual LiveKit recording/RTMP relay.
+✔ v1.5 recording and broadcast workflow with simulated SFU egress, actual MP4 probe and expiry (805.410762ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3306.960052
+
+=== final-ui ===
+P2P — 3 browser participants; six directed inbound audio/video streams verified by WebRTC RTP bytes and decoded frames.
+Workspace file sharing, manual transcript and synchronized whiteboard UI passed.
+Lobby admission, chat, hand raise, lock, host end, peer teardown and mobile layout passed
+
+=== load ===
+{
+  "viewers": 320,
+  "distinctSessions": 320,
+  "peakInFlight": 320,
+  "seconds": 60.3,
+  "rounds": 27,
+  "playlistAndSegmentSuccess": 8640,
+  "failures": 0,
+  "successPercent": 100,
+  "distinctSegments": 27,
+  "totalMiB": 4123.23,
+  "throughputMbps": 574.07,
+  "p95CycleMs": 2515,
+  "errors": {}
+}
+
+=== final-preview ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.5.0 build:preview
+> node scripts/build-preview.mjs
+
+
+=== livekit ===
+failed to get create network: route ip+net: netlinkrib: operation not permitted
+
+=== npm audit --omit=dev (npm scope only) ===
+{
+  "info": 0,
+  "low": 0,
+  "moderate": 0,
+  "high": 0,
+  "critical": 0,
+  "total": 0
+}

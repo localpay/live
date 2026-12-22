@@ -1,0 +1,13 @@
+# Optional worker. Use only after approved Chromium sandbox/network and shared volume permission review.
+# Requires compose.meeting.yaml; provide tested pinned egress image and private configuration.
+services:
+  egress:
+    image: ${MEETING_EGRESS_IMAGE:?set approved pinned livekit/egress image}
+    restart: unless-stopped
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress/config.yaml
+    volumes:
+      - ./meeting-secrets/egress.yaml:/etc/egress/config.yaml:ro
+      - engine-data:/data
+    networks: [media]
+    depends_on: [livekit,redis]

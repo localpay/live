@@ -8,10 +8,19 @@ case "${DEPLOY_IMAGE:-}" in ghcr.io/*@sha256:*) ;; *) echo 'Immutable GHCR diges
 : "${DEPLOY_HEALTH_URL:?set approved HTTPS health URL}"
 case "$DEPLOY_HEALTH_URL" in https://*) ;; *) exit 2;; esac
 # Deployment is intentionally not destructive: no volume deletion. Back up externally before approval.
-docker compose -f compose.yaml -f compose.secure.yaml -f compose.release.yaml config --quiet
-docker compose -f compose.yaml -f compose.secure.yaml -f compose.release.yaml pull engine
-docker compose -f compose.yaml -f compose.secure.yaml -f compose.release.yaml up -d --no-build
-docker compose -f compose.yaml -f compose.secure.yaml -f compose.release.yaml ps
+set -- -f compose.yaml -f compose.secure.yaml -f compose.release.yaml
+case "${DEPLOY_MEETING_PROFILE:-none}" in
+  none) ;;
+  sfu) set -- "$@" -f compose.meeting.yaml ;;
+  sfu-turn) set -- "$@" -f compose.meeting.yaml -f compose.turn.yaml ;;
+  sfu-egress) set -- "$@" -f compose.meeting.yaml -f compose.egress.yaml ;;
+  sfu-turn-egress) set -- "$@" -f compose.meeting.yaml -f compose.turn.yaml -f compose.egress.yaml ;;
+  *) echo 'Invalid approved meeting profile'; exit 2 ;;
+esac
+docker compose "$@" config --quiet
+docker compose "$@" pull engine
+docker compose "$@" up -d --no-build
+docker compose "$@" ps
 # HTTPS health must be tested with the approved trust chain, never disable verification.
 i=0
 until curl --fail --silent --show-error --max-time 5 "$DEPLOY_HEALTH_URL" >/dev/null; do

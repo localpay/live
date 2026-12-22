@@ -1,8 +1,7 @@
-# KOMSCO Streaming Engine v1.1.0 — 화상회의 추가 패치
-대상: 기존 v1.0.0 RC 프로젝트. 변경/신규 파일만 포함. 단독 설치용 전체 소스 아님.
-1. 모든 방송/회의 종료, 실행한 Compose 프로필로 서비스 정지. 기존 소스/.env/인증서/DB/영상/볼륨 백업.
-2. ZIP 내용 전체(숨김 파일 포함)를 기존 INSTALL.cmd가 있는 디렉터리에 덮어쓰기. 기존 .env와 데이터 유지. down -v 금지.
-3. 개발 localhost: INSTALL.cmd 또는 docker compose up -d --build. 승인된 운영 인증서: START_SECURE.cmd 또는 docker compose -f compose.yaml -f compose.secure.yaml up -d --build. START.cmd만으로는 새 이미지 빌드되지 않을 수 있음.
-4. v1.1.0 확인 → 관리자/임직원 로그인 → 화상회의 → 회의 개설 → 다른 임직원 대기실 승인 → 카메라/마이크 버튼.
-5. 부서·사업장 간 실제 연결이 실패할 경우 기관 승인 TURN 서비스/네트워크 구성 검토. 실제 Cloudflare 외부 접속 회의는 차단됨.
-6. 회의 도입 전 개인정보·보안·망분리 검토와 부서 간 회선 시험 수행. 상세 docs/V1.1_MEETING_OPERATIONS.md.
+# KOMSCO Streaming Engine v1.5.0 — v1.2~v1.5 누적 변경 패치
+기준: v1.1.0 Meeting Patch 적용 완료된 프로젝트. 단독 실행용 전체 소스 아님.
+1. 방송·회의·Egress 종료 후 기존 Compose 프로필로 서비스 정지. 소스/.env/인증서/DB/볼륨/녹화/설정 백업.
+2. ZIP 전체를 기존 INSTALL.cmd가 있는 루트에 덮어쓰기(숨김 파일 포함). 기존 .env·데이터·인증서를 보존. down -v 금지.
+3. 기존 P2P/방송 환경: INSTALL.cmd 또는 START_SECURE.cmd 재빌드. .env.example 신규 선택값을 필요한 만큼 승인된 .env에 반영.
+4. SFU·TURN·Egress·AI·외부 회의는 기본 OFF. 별도 승인된 서버·TLS·회선 구성 후 docs/V1.5_OPERATIONS.md 순서대로 활성화.
+5. 변경/시험 범위와 미시험 항목은 docs/V1.5_TEST_REPORT.md 참조. 320 방송 시청 세션의 HLS 요청 시험은 완료했지만 50~100명 SFU 실회의 및 원격/AI/녹화 서버 운영시험은 미완료.

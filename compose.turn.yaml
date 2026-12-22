@@ -1,0 +1,8 @@
+# Requires compose.meeting.yaml; enable TLS TURN in private livekit config first.
+services:
+  livekit:
+    ports:
+      - "${SFU_MEDIA_BIND:-127.0.0.1}:5349:5349/tcp"
+      - "${SFU_MEDIA_BIND:-127.0.0.1}:3478:3478/udp"
+    volumes:
+      - ./certs:/certs:ro
