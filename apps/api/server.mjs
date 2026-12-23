@@ -7,6 +7,7 @@ import {MeetingEgress} from '../../services/meeting/egress.mjs';
 import {Meetings} from '../../services/meeting/rooms.mjs';
 import {Retention} from '../../services/storage/retention.mjs';
 import path from 'node:path';
+import {isIP} from 'node:net';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readFile,stat,appendFile,mkdir} from 'node:fs/promises';
@@ -17,6 +18,9 @@ import {validId} from '../../services/engine/media.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const env=process.env,secret=env.ENGINE_SECRET,admin=env.ADMIN_PASSWORD,viewer=env.VIEWER_PASSWORD;
 if([secret,admin,viewer].some(v=>!v||v.length<24)||new Set([secret,admin,viewer]).size!==3)throw Error('Set three distinct secrets of at least 24 characters using scripts/init.mjs');
+const adminNumber=env.ADMIN_LOGIN_NUMBER||'',pagesEnabled=env.PAGES_GATEWAY_ENABLED==='true',pagesSecret=env.PAGES_GATEWAY_SECRET||'',pagesAdmin=env.PAGES_ADMIN_ENABLED==='true';
+if(adminNumber&&!/^\d{6,32}$/.test(adminNumber))throw Error('ADMIN_LOGIN_NUMBER must be 6-32 digits');
+if(pagesEnabled&&(pagesSecret.length<32||[secret,admin,viewer].includes(pagesSecret)||!adminNumber))throw Error('Pages gateway requires separate >=32 character secret and admin login number');
 const data=path.resolve(env.DATA_DIR||'data'),port=Number(env.PORT||8080),secure=env.SECURE_COOKIE==='true';
 const standby=env.HA_ROLE==='standby';
 if(env.HA_ROLE&&!['active','standby'].includes(env.HA_ROLE))throw Error('invalid HA_ROLE');
@@ -31,11 +35,11 @@ const eq=(a,b)=>timingSafeEqual(hash(a),hash(b));
 const token=()=>randomBytes(32).toString('hex');
 function json(res,status,body){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body))}
 function cookie(req){return /(?:^|;\s*)komsco_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1]}
-function session(req){const s=sessions.get(cookie(req));if(!s||s.exp<=Date.now()||Boolean(s.external)!==Boolean(req.externalIdentity))return null;const employee=s.employee?store.user(s.employee):null;if(s.employee&&!employee?.enabled)return null;
+function session(req){const s=sessions.get(cookie(req));if(!s||s.exp<=Date.now()||Boolean(s.external)!==Boolean(req.externalIdentity)||Boolean(s.pages)!==Boolean(req.pagesGateway))return null;const employee=s.employee?store.user(s.employee):null;if(s.employee&&!employee?.enabled)return null;if(s.pages&&s.role==='employee'&&!employee?.external_email)return null;if(s.pages&&s.role==='admin'&&!pagesAdmin)return null;
  if(req.externalIdentity&&(!employee||s.role!=='employee'||employee.external_email!==req.externalIdentity.email||s.subject!==req.externalIdentity.sub))return null;
  return {...s,employeeRecord:employee,external:!!req.externalIdentity};
 }
-function cookieHeader(value,maxAge,req){return `komsco_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure||tlsEnabled||req?.externalIdentity?'; Secure':''}`}
+function cookieHeader(value,maxAge,req){return `komsco_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure||tlsEnabled||req?.externalIdentity||req?.pagesGateway?'; Secure':''}`}
 async function body(req,max=8192){let n=0,b='';for await(const c of req){n+=c.length;if(n>max)throw Error('payload too large');b+=c}return JSON.parse(b||'{}')}
 async function audit(action){await appendFile(path.join(data,'audit.jsonl'),JSON.stringify({at:new Date().toISOString(),action})+'\n').catch(()=>{})}
 await mkdir(data,{recursive:true});
@@ -44,11 +48,11 @@ async function addEngine(id){const channelData=id==='live'?data:path.join(data,'
 for(const c of store.channels())await addEngine(c.id);
 const maintenance=setInterval(()=>{for(const [k,v] of sessions)if(v.exp<=Date.now())sessions.delete(k);for(const [k,v] of attempts)if(v.until<=Date.now())attempts.delete(k)},30000).unref();
 const retention=new Retention(store,channels,audit);const retentionTimer=setInterval(()=>{if(!standby)retention.run().catch(()=>{})},3600000).unref();
-function allowed(s,id){return canAccess(store.channel(id),s.employeeRecord,s.role,s.external);}
+function allowed(s,id){return canAccess(store.channel(id),s.employeeRecord,s.role,s.external||(s.pages&&s.role==='employee'));}
 const sfu=new SFU(env);
 const meetings=new Meetings({db:store.db,authorize:allowed,audit,env,sfu,sessionFor:key=>{
  const s=sessions.get(key);if(!s||s.exp<=Date.now()||(s.external&&(!sfu.external||s.externalMeetingUntil<Date.now())))return null;
- const employeeRecord=s.employee?store.user(s.employee):null;if(s.employee&&(!employeeRecord?.enabled||(s.external&&employeeRecord.external_email!==s.externalEmail)))return null;
+ const employeeRecord=s.employee?store.user(s.employee):null;if(s.employee&&(!employeeRecord?.enabled||(s.pages&&!employeeRecord.external_email)||(s.external&&employeeRecord.external_email!==s.externalEmail)))return null;
  return {...s,employeeRecord};
 }});
 const workspace=new Workspace({db:store.db,meetings,env});
@@ -72,27 +76,32 @@ async function serveFile(req,res,file,mime,range=false){
   if(req.method==='HEAD'||!s.size)return res.end();
   const stream=createReadStream(file,{start,end});stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
 }
-const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting-audio.js':'meeting-audio.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
+const files={'/admin/':'admin/index.html','/admin/index.html':'admin/index.html','/klive.js':'klive.js','/klive.css':'klive.css','/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting-audio.js':'meeting-audio.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
 const handler=async(req,res)=>{
   baseHeaders(res);
   try{
     const u=new URL(req.url,'http://localhost'),p=u.pathname,method=req.method;
-    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.6.0',haRole:standby?'standby':'active'});
+    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.7.0',haRole:standby?'standby':'active'});
     if(method==='POST'&&req.headers['x-komsco-request']!=='1')return json(res,403,{error:'요청 검증 실패'});
     if(req.externalIdentity&&p.startsWith('/api/admin/'))return json(res,403,{error:'외부 관리 접근 금지'});
-    if(p==='/api/login'&&method==='POST'){
-      let key=req.externalIdentity?'cf:'+req.externalIdentity.sub:req.socket.remoteAddress||'local',a=attempts.get(key);
+    if(p==='/admin'&&['GET','HEAD'].includes(method)){res.writeHead(308,{Location:'/admin/'});return res.end()}
+    if(p==='/api/login'||p==='/api/admin-login'){if(method!=='POST')return json(res,405,{error:'요청 방식 오류'});
+      const consoleLogin=p==='/api/admin-login';
+      let key=req.pagesGateway?'pages:'+req.pagesClientIP:req.externalIdentity?'cf:'+req.externalIdentity.sub:req.socket.remoteAddress||'local',a=attempts.get(key);
       if(a&&a.until>Date.now()&&a.count>=8)return json(res,429,{error:'잠시 후 다시 시도하세요.'});
       const b=await body(req),role=b.role==='admin'?'admin':b.role==='viewer'?'viewer':b.role==='employee'?'employee':null;
       const employee=role==='employee'?await store.authenticate(b.username,b.password):null;
+      if(consoleLogin&&(!adminNumber||role!=='admin'))return json(res,403,{error:'관리자 로그인번호가 서버에 설정되어야 합니다.'});
       if(req.externalIdentity&&(role!=='employee'||!employee||store.user(employee.id)?.external_email!==req.externalIdentity.email))return json(res,403,{error:'외부 접근 승인 계정 필요'});
-      if(!role||(role==='employee'?!employee:role==='viewer'?(env.ALLOW_LEGACY_VIEWER==='false'||!eq(b.password,viewer)):!eq(b.password,admin))){if(!a||a.until<=Date.now())a={count:0,until:Date.now()+300000};a.count++;attempts.set(key,a);return json(res,401,{error:'인증 실패'})}
+      if(!role||(role==='employee'?!employee:role==='viewer'?(env.ALLOW_LEGACY_VIEWER==='false'||!eq(b.password,viewer)):(!eq(b.password,admin)||(adminNumber&&!eq(b.username,adminNumber))))){if(!a||a.until<=Date.now())a={count:0,until:Date.now()+300000};a.count++;attempts.set(key,a);return json(res,401,{error:'인증 실패'})}
+      if(req.pagesGateway&&(role==='viewer'||(role==='admin'&&(!consoleLogin||!pagesAdmin))||(role==='employee'&&!store.user(employee?.id||'')?.external_email)))return json(res,403,{error:'승인된 K-LIVE 계정 또는 관리자 설정 필요'});
       if(sessions.size>=1000)return json(res,503,{error:'세션 한도 초과'});
-      sessions.delete(cookie(req));const id=token();sessions.set(id,{role,employee:employee?.id??null,external:!!req.externalIdentity,subject:req.externalIdentity?.sub??null,externalEmail:req.externalIdentity?.email??null,externalMeetingUntil:Date.now()+30000,exp:Date.now()+8*3600000});attempts.delete(key);res.setHeader('Set-Cookie',cookieHeader(id,28800,req));await audit('login:'+role);return json(res,200,{role,displayName:employee?.name??null,meetingAvailable:!standby&&(!req.externalIdentity||sfu.external)&&role!=='viewer'});
+      sessions.delete(cookie(req));const id=token();sessions.set(id,{role,adminConsole:consoleLogin,pages:!!req.pagesGateway,employee:employee?.id??null,external:!!req.externalIdentity,subject:req.externalIdentity?.sub??null,externalEmail:req.externalIdentity?.email??null,externalMeetingUntil:Date.now()+30000,exp:Date.now()+8*3600000});attempts.delete(key);res.setHeader('Set-Cookie',cookieHeader(id,28800,req));await audit('login:'+role);return json(res,200,{role,adminConsole:consoleLogin,displayName:employee?.name??null,meetingAvailable:!standby&&(!req.externalIdentity||sfu.external)&&role!=='viewer'});
     }
-    if(p==='/api/session'&&method==='GET')return json(res,200,{role:session(req)?.role??null,displayName:session(req)?.employee?store.user(session(req).employee)?.name:null,meetingAvailable:!standby&&(!req.externalIdentity||sfu.external)&&['admin','employee'].includes(session(req)?.role)});
+    if(p==='/api/session'&&method==='GET')return json(res,200,{role:session(req)?.role??null,adminConsole:session(req)?.adminConsole===true,displayName:session(req)?.employee?store.user(session(req).employee)?.name:null,meetingAvailable:!standby&&(!req.externalIdentity||sfu.external)&&['admin','employee'].includes(session(req)?.role)});
     if(p==='/api/logout'&&method==='POST'){sessions.delete(cookie(req));res.setHeader('Set-Cookie',cookieHeader('',0,req));return json(res,200,{ok:true})}
     if((method==='GET'||method==='HEAD')&&files[p])return await serveFile(req,res,path.join(root,'apps/web',files[p]),p.endsWith('.js')?'text/javascript; charset=utf-8':p.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
+    if(p==='/vendor/bootstrap.min.css'&&method==='GET')return await serveFile(req,res,path.join(root,'node_modules/bootstrap/dist/css/bootstrap.min.css'),'text/css; charset=utf-8');
     if(p==='/vendor/livekit.js'&&method==='GET')return await serveFile(req,res,path.join(root,'node_modules/livekit-client/dist/livekit-client.umd.js'),'text/javascript; charset=utf-8');
     if(p==='/vendor/hls.min.js'&&method==='GET'){
       const f=path.join(root,'node_modules/hls.js/dist/hls.min.js');
@@ -164,7 +173,7 @@ const handler=async(req,res)=>{
       if(!engine)return json(res,404,{error:'채널 없음'});
       const name=p.slice('/api/admin/'.length);
       if(method==='GET'&&['diagnostics','diagnostics/download'].includes(name)){if(name.endsWith('/download'))res.setHeader('Content-Disposition','attachment; filename="komsco-engine-diagnostics.json"');return json(res,200,await engine.diagnostics());}
-      if(method==='POST'&&['arm','demo','stop','restart'].includes(name)){if(store.db.prepare("SELECT id FROM meeting_egress WHERE channel=? AND status IN ('starting','active','stopping','unknown')").get(id))return json(res,409,{error:'회의 중계 작업을 먼저 종료하세요.'});const result=await engine.command(name,await body(req));return json(res,result.status,result.body);}
+      if(method==='POST'&&['arm','demo','stop','restart'].includes(name)){if(name==='arm'&&req.pagesGateway&&!env.PAGES_RTMP_HOST)return json(res,503,{error:'승인된 RTMPS 송출 호스트(PAGES_RTMP_HOST) 미설정'});if(store.db.prepare("SELECT id FROM meeting_egress WHERE channel=? AND status IN ('starting','active','stopping','unknown')").get(id))return json(res,409,{error:'회의 중계 작업을 먼저 종료하세요.'});const result=await engine.command(name,await body(req));return json(res,result.status,name==='arm'&&result.status<300?{...result.body,publishHost:env.PAGES_RTMP_HOST||null}:result.body);}
       return json(res,404,{error:'작업 없음'});
     }
     const h=/^\/media\/([a-z][a-z0-9-]{0,23})\/([^/]+)\/((?:(?:1080p|720p|480p|360p|240p|144p)\/)?(?:master\.m3u8|index\.m3u8|seg_\d{9}\.ts))$/.exec(p);
@@ -179,6 +188,12 @@ const handler=async(req,res)=>{
 const web=http.createServer((req,res)=>{if(tlsEnabled&&req.url!=='/healthz'){baseHeaders(res);return json(res,426,{error:'HTTPS required'})}return handler(req,res)});
 const tls=tlsEnabled?https.createServer({cert:await readFile(env.HTTPS_CERT_FILE),key:await readFile(env.HTTPS_KEY_FILE),minVersion:'TLSv1.2'},(req,res)=>{res.setHeader('Strict-Transport-Security','max-age=86400');return handler(req,res)}):null;
 const external=externalEnabled?http.createServer(async(req,res)=>{baseHeaders(res);const identity=await verifyAccess(req.headers['cf-access-jwt-assertion']);if(!identity)return json(res,403,{error:'Cloudflare Access 인증 필요'});req.externalIdentity=identity;return handler(req,res)}):null;
+const pages=pagesEnabled?http.createServer((req,res)=>{
+  baseHeaders(res);
+  const url=new URL(req.url,'http://localhost'),ip=req.headers['x-klive-client-ip'];
+  if(!eq(req.headers['x-klive-gateway'],pagesSecret)||typeof ip!=='string'||!isIP(ip)||!/^\/(api|media|recordings)\//.test(url.pathname))return json(res,403,{error:'Pages gateway authorization required'});
+  req.pagesGateway=true;req.pagesClientIP=ip;return handler(req,res);
+}):null;
 const auth=http.createServer(async(req,res)=>{
   try{
     const u=new URL(req.url,'http://localhost');
@@ -191,9 +206,10 @@ const auth=http.createServer(async(req,res)=>{
   }catch{return json(res,403,{error:'Forbidden'})}
 });
 web.requestTimeout=10000;auth.requestTimeout=5000;
-web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.5 control ready on '+port));
+web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.7 control ready on '+port));
 if(tls)tls.listen(Number(env.HTTPS_PORT||8443),env.BIND_HOST||'127.0.0.1');
+if(pages)pages.listen(Number(env.PAGES_GATEWAY_PORT||8091),env.PAGES_GATEWAY_BIND||'127.0.0.1');
 if(external)external.listen(Number(env.CF_ACCESS_PORT||8090),env.CF_ACCESS_BIND||'127.0.0.1');
 auth.listen(authPort,env.AUTH_BIND||'127.0.0.1');
-let shuttingDown=false;async function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(maintenance);clearInterval(retentionTimer);clearInterval(meetingTimer);clearInterval(workspaceTimer);await meetings.close();web.close();tls?.close();external?.close();auth.close();await Promise.all([...channels.values()].map(c=>c.close()));store.close();process.exit(0)}
+let shuttingDown=false;async function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(maintenance);clearInterval(retentionTimer);clearInterval(meetingTimer);clearInterval(workspaceTimer);await meetings.close();web.close();tls?.close();external?.close();pages?.close();auth.close();await Promise.all([...channels.values()].map(c=>c.close()));store.close();process.exit(0)}
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);

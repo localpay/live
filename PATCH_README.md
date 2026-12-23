@@ -1,8 +1,7 @@
-# KOMSCO Streaming Engine v1.6.0 — 오디오 안전 및 회의 고도화 패치
-기준: v1.2~v1.5.0 누적 패치 적용이 완료된 프로젝트. 이 ZIP은 변경 파일만 포함하며 단독 실행용이 아니다.
-1. 방송과 회의 및 Egress를 종료하고 기존 운영 방식으로 서비스를 정지한다. 소스, .env, 인증서, DB, 볼륨, 녹화 파일, 설정을 백업한다. docker compose down -v 금지.
-2. ZIP 전체를 INSTALL.cmd가 있는 기존 프로젝트 루트에 덮어쓴다. 기존 .env 및 데이터는 보존한다.
-3. Docker Desktop 기동 후 INSTALL.cmd 또는 기존 보안 구성의 START_SECURE.cmd를 이용하거나 기존 Compose 프로필로 docker compose up -d --build 실행. Node 단독 개발 환경은 npm ci 후 재시작.
-4. 브라우저를 강력 새로고침(Ctrl+F5), v1.6.0 확인. 화상회의 메뉴 → 장치 테스트 → 회의 입장 → 동일 장소 코드 설정 후 오디오 연결 → 진행자 및 교대 발언 시험.
-5. GitHub에는 변경 파일만 커밋한다(.env, 비밀값, 실제 회의자료 금지). 기존 GitHub Actions에서 서버·P2P/SFU 브라우저 시험이 실행되도록 유지했다. 승인된 사내 배포 전 CI 성공, 운영망 및 현장 음향 시험을 확인한다.
-6. docs/V1.6_AUDIO_OPERATIONS.md 및 docs/V1.6_TEST_REPORT.md 참조. 실제 SFU·현장 하울링·다수 참가자 시험은 별도 필요.
+# K-LIVE v1.7.0 · 화상회의 전용 홈 / 관리자 콘솔 분리 패치
+기준: v1.6.0 오디오 안전 패치 적용 완료 프로젝트. 변경 파일만 포함.
+1. 운영 종료 및 백업: 소스, .env, 인증서, DB, 볼륨, 녹화 자료. docker compose down -v 금지.
+2. ZIP 전체를 기존 INSTALL.cmd 위치에 덮어쓰고 .env에 ADMIN_LOGIN_NUMBER(6~32자리 숫자)를 직접 추가한다. 기존 ADMIN_PASSWORD는 유지한다. 번호 미설정 시 신규 관리자 콘솔 로그인 불가.
+3. INSTALL.cmd 또는 기존 승인된 Compose 프로필로 재빌드/기동. root에서 화상회의, /admin/에서 미디어 운영 콘솔 확인. npm ci 필요.
+4. Pages 실제 연결을 원하면 GitHub 변경 소스 포함 functions/까지 커밋, Pages 빌드 명령 npm run build:pages, dist, Node 22 이상. 승인된 원본 서버 연결 비밀값과 Cloudflare Tunnel/Service Auth, 계정/채널 승인 후 사용.
+5. docs/V1.7_KLIVE_DEPLOYMENT.md 및 docs/V1.7_TEST_REPORT.md 참조. 기존 v1.6 하울링 관련 실제 회의실 음향 검증도 계속 필요.

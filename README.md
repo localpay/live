@@ -1,7 +1,12 @@
-# KOMSCO Streaming Engine v1.6.0
+# K-LIVE / KOMSCO Streaming Engine v1.7.0
 한국조폐공사 사내 방송 엔진의 **다중 채널 사내 방송 운영 준비 버전**. Wowza 제품을 설치하지 않으며 MediaMTX 1.22.1 및 FFmpeg를 독립 프로세스로 사용한다. 제어 API·송출 승인·실시간 HLS·녹화·재생 웹 콘솔은 자체 코드다.
 
 > 실험실/개발 PC에서 먼저 실행할 것. 기본 HTTP와 RTMP는 localhost 전용이다. 실제 직원 영상 저장·전송 및 사내 전체 공개 전에 TLS, SSO, 개인정보·보안 검토를 수행해야 한다. 이 릴리스는 320개 방송 시청 세션으로 60초 HLS 합성 영상 요청 시험을 수행했으나 장시간/고화질 실제 시청 및 대규모 회의 성능을 보장하지 않는다.
+
+## v1.7 K-LIVE 화상회의 전용 서비스
+- / 화상회의 홈, /admin/ 관리자 번호+비밀번호 로그인 미디어 콘솔. Bootstrap 5.3.8 responsive grid.
+- 직원 사번 인증, 11자리 번호/초대 링크, 참여 준비 화면, 장치 미리보기 및 모바일 참가자·채팅 전환.
+- Cloudflare Pages 실연결 빌드와 전용 API 게이트웨이 추가. 서버/Tunnel/승인 계정·채널과 보안 설정 required. [배포 안내](docs/V1.7_KLIVE_DEPLOYMENT.md), [시험 결과](docs/V1.7_TEST_REPORT.md).
 
 ## v1.6 화상회의 음성 안전
 - 장치 사전 시험, 브라우저 에코 제거 확인, 단일 원격 음성 재생 경로, 동일 장소 회의실 코드 기반 오디오 연결 독점, 교대 발언, 음성 이상 자동 차단과 수동 복구.
@@ -21,7 +26,7 @@
 ## 빠른 설치 (Windows 10/11)
 1. 승인된 PC에 Docker Desktop(Compose v2 포함)을 설치하고 실행한다. 처음 이미지 빌드에는 인터넷 또는 승인된 내부 레지스트리·패키지 미러가 필요하다.
 2. ZIP을 풀고 **INSTALL.cmd** 실행. .env가 없으면 안전한 난수로 관리자·시청자·엔진 비밀값을 생성한다. 재설치할 때 기존 .env는 덮어쓰지 않는다.
-3. 브라우저에서 **http://127.0.0.1:8080** 접속. .env를 내부에서 열어 ADMIN_PASSWORD(관리자) 또는 VIEWER_PASSWORD(시청자)로 로그인한다. 비밀번호를 채팅, GitHub, 로그에 올리지 말 것. .env의 파일 접근권한을 사용자 자신으로 제한한다.
+3. 브라우저에서 **http://127.0.0.1:8080/admin/** 접속. .env를 내부에서 열어 ADMIN_LOGIN_NUMBER와 ADMIN_PASSWORD로 관리자 로그인한다. 화상회의는 / 에서 직원 계정으로 접속. 비밀번호를 채팅, GitHub, 로그에 올리지 말 것. .env의 파일 접근권한을 사용자 자신으로 제한한다.
 4. **테스트 패턴 시작** → HLS 재생까지 2~10초가량 대기(PC 성능에 따라 다름) → 방송 중지 → 녹화 보관함에서 MP4 재생/다운로드.
 5. 다음부터 START.cmd, STOP.cmd 사용. 기관 PowerShell 정책이 초기화 스크립트를 막으면 정책을 우회하지 말고 승인된 관리자 절차 또는 Node.js의 scripts/init.mjs를 이용한다. 포트 확인은 DIAGNOSTICS.cmd. Docker 볼륨의 녹화본은 stop/up으로 삭제되지 않는다. **docker compose down -v는 데이터 삭제**이므로 사용하지 않는다.
 
@@ -45,10 +50,10 @@ Linux/macOS: Node.js 22.13+ 및 Docker Compose 설치 후 `sh scripts/install.sh
 - 파일 기반 녹화/감사 로그, SQLite 직원·채널·편성·VOD DB. 비정상 종료된 fragment MP4는 엔진 재기동 시 검수 후 관리자 목록에 등록(검수 실패 파일은 직접 노출하지 않음).
 
 ## GitHub 및 Cloudflare Pages
-1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "KOMSCO Streaming Engine v1.0.0 RC"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
-2. Cloudflare Pages에서 해당 GitHub 저장소 연결. Framework preset None, build command `npm run build:preview`, output directory `dist`, root directory 프로젝트 최상단. 빌드 시 Node 22 이상 사용. 실제 GitHub/Cloudflare 계정에 아직 배포하지 않음.
-3. Preview는 명확히 표시된 정적 화면으로 운영 API에 연결하지 않는다. 실제 영상, 직원 DB, 송출키는 클라우드에 올리지 않는다.
-4. `.env`, 데이터 폴더, 영상 파일 제외는 .gitignore 참조. 일반 Cloudflare CDN/공개 Tunnel 영상 전송 기본 제외. 승인 받은 사내 TLS/VPN으로 확장.
+1. GitHub에 **Private** 저장소를 신규 생성(기관 승인 필요). 프로젝트 폴더에서 `git init`, `git add .`, `git commit -m "K-LIVE v1.7.0"`, `git branch -M main`, `git remote add origin <본인 저장소 URL>`, `git push -u origin main`.
+2. Cloudflare Pages에서 해당 GitHub 저장소 연결. Framework preset None, build command `npm run build:pages` (승인 연결 환경만; 단순 미리보기는 `npm run build:preview`), output directory `dist`, root directory 프로젝트 최상단. 빌드 시 Node 22 이상 사용. 실제 GitHub/Cloudflare 계정에 아직 배포하지 않음.
+3. Preview 빌드는 운영 API에 연결하지 않는다. Pages 실제 연결 빌드는 승인된 API 게이트웨이 설정이 필요하며 직원 DB와 키를 빌드에 포함하지 않는다.
+4. `.env`, 데이터 폴더, 영상 파일 제외는 .gitignore 참조. 승인된 Tunnel 및 Service Auth를 적용한다. 실제 회의의 RTP 미디어는 별도 WebRTC 서버를 사용한다.
 
 ## 개발/시험
 ```sh

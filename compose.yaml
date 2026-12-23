@@ -4,6 +4,8 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      ADMIN_LOGIN_NUMBER: ${ADMIN_LOGIN_NUMBER:-}
+      PAGES_RTMP_HOST: ${PAGES_RTMP_HOST:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run node scripts/init.mjs}
       VIEWER_PASSWORD: ${VIEWER_PASSWORD:?run node scripts/init.mjs}
       ENGINE_SECRET: ${ENGINE_SECRET:?run node scripts/init.mjs}

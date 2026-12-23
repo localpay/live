@@ -19,7 +19,7 @@ export class Meetings{
  roomAllowed(s,r){return !!r&&this.entitled(s,r.channel)&&(!s.external||r.external===1)}
  capacity(r){return r.mode==='sfu'?this.sfu?.capacity||LIMIT:LIMIT}
  row(id){return this.db.prepare('SELECT * FROM meetings WHERE id=?').get(id)}
- publicRoom(r,s){const rt=this.live.get(r.id);return {id:r.id,title:r.title,channel:r.channel,host:r.owner_name,created:r.created,expires:r.expires,ended:r.ended,locked:!!r.locked,lobby:!!r.lobby,hostControl:identity(s)===r.owner||s.role==='admin',participants:rt?[...rt.members.values()].filter(m=>m.admitted).length:0,capacity:this.capacity(r),mode:r.mode,external:!!r.external}}
+ publicRoom(r,s){const rt=this.live.get(r.id);return {id:r.id,code:parseInt(r.id.slice(0,9),16).toString().padStart(11,'0'),title:r.title,channel:r.channel,host:r.owner_name,created:r.created,expires:r.expires,ended:r.ended,locked:!!r.locked,lobby:!!r.lobby,hostControl:identity(s)===r.owner||s.role==='admin',participants:rt?[...rt.members.values()].filter(m=>m.admitted).length:0,capacity:this.capacity(r),mode:r.mode,external:!!r.external}}
  ice(m){if(!this.turnUrls.length)return [];const username=Math.floor((this.now()+ROOM_TTL+60000)/1000)+':'+m.id;return [{urls:this.turnUrls,username,credential:createHmac('sha1',this.turnSecret).update(username).digest('base64')}]}
  sweep(){
   const t=this.now();

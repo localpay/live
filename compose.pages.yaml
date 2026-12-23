@@ -1,0 +1,20 @@
+# Optional, separately approved Pages gateway. Internal service port is NOT published.
+services:
+  engine:
+    environment:
+      PAGES_GATEWAY_ENABLED: "true"
+      PAGES_GATEWAY_SECRET: ${PAGES_GATEWAY_SECRET:?set unique Pages gateway secret}
+      PAGES_GATEWAY_BIND: 0.0.0.0
+      PAGES_GATEWAY_PORT: 8091
+      PAGES_ADMIN_ENABLED: ${PAGES_ADMIN_ENABLED:-false}
+      SECURE_COOKIE: "true"
+  cloudflared-pages:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:?pin approved cloudflared version}
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    restart: unless-stopped
+    volumes:
+      - ./cloudflare-pages:/etc/cloudflared:ro
+    networks: [media]
+    depends_on:
+      engine:
+        condition: service_healthy
