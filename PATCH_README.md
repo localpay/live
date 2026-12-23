@@ -1,9 +1,7 @@
-# K-LIVE Enterprise v2.0.0 패치 적용
-기준: v1.9.0 Smart Meeting Patch까지 적용한 프로젝트. 변경 및 신규 파일만 포함.
-1. 사용 중인 회의와 송출을 종료하고 기존 소스, .env, SQLite DB, 인증서, Docker 볼륨/녹화/파일을 백업한다. 운영 DB를 복제한 시험 환경에서 먼저 검증. docker compose down -v 금지.
-2. ZIP의 상대 경로 그대로 INSTALL.cmd 위치에 덮어쓴다. 기존 환경변수와 계정은 유지. SQLite 신규 테이블은 기동 시 생성된다.
-3. npm ci; 기존 승인된 설치/Compose 프로필로 재빌드 및 시작. 공개 전 HTTPS·RTMPS·TURN·접근권한 확인.
-4. GitHub에 패치 파일을 반영하고 기존 CI를 통과시킨다. Cloudflare Pages 빌드 npm run build:pages, 출력 dist, Node 22 이상. 기존 API 게이트웨이와 Tunnel 및 Access 승인 정책 유지. 실제 배포는 운영자가 수행.
-5. / 에서 직원 인증 후 화상회의, /admin/ 에서 관리자 번호+비밀번호 인증 후 운영 콘솔 및 통계. 
-6. docs/V2.0_ENTERPRISE_OPERATIONS.md 및 docs/V2.0_TEST_REPORT.md 참조. 실제 단말·망 환경, SFU 300인 및 음향/이중화 인수시험 전 정식 운영 승인 금지.
-롤백은 신규 회의·데이터 수집을 종료하고 승인된 백업으로 소스와 DB 및 볼륨을 함께 복구한다. 복구 이후 생성된 자료가 유실될 수 있으므로 먼저 별도 보존한다.
+# K-LIVE Enterprise v2.0.1 GitHub Secrets 배포 자동화 패치
+기준: v2.0.0 Enterprise 패치 적용 완료. 변경 파일만 포함, 실행 중인 앱 표시 버전은 2.0.0 유지.
+1. 소스, .env, DB, 인증서, 녹화 및 Docker 볼륨 백업. 기존 프로젝트 경로/Compose 프로젝트명 유지.
+2. 패치를 기존 프로젝트와 승인된 운영 서버 프로젝트에 동일 경로로 덮어쓰기. .env 및 비밀 파일 업로드 금지.
+3. GitHub main에 변경 파일을 반영. GitHub Environment komsco-production Secrets/Variables 및 전용 runner 준비.
+4. GitHub Actions → Approved release → Run workflow → deploy=true, sync_env=true. 승인 및 시험 환경 확인 후 운영 배포.
+5. docs/V2.0.1_GITHUB_SECRETS_DEPLOYMENT.md 참조. 실제 원격 배포는 미실행. 원본 v2.0 운영 기능은 변동 없음.

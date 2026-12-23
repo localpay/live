@@ -1,0 +1,11 @@
+# Dashboard-managed connector is installed separately on the same media network.
+# No host port exposes 8091 and no tunnel token is consumed by this Compose profile.
+services:
+  engine:
+    environment:
+      PAGES_GATEWAY_ENABLED: "true"
+      PAGES_GATEWAY_SECRET: ${PAGES_GATEWAY_SECRET:?set unique Pages gateway secret}
+      PAGES_GATEWAY_BIND: 0.0.0.0
+      PAGES_GATEWAY_PORT: 8091
+      PAGES_ADMIN_ENABLED: ${PAGES_ADMIN_ENABLED:-false}
+      SECURE_COOKIE: "true"

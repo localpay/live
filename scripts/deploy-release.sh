@@ -1,14 +1,14 @@
 #!/usr/bin/env sh
-# Run only on an approved deployment host under a change window. Existing .env/certs must remain local.
+# Run only on an approved deployment host under a change window. Existing .env/certs must remain local (optional approved Actions sync).
 set -eu
-cd "$(dirname "$0")/.."
+cd "${PROJECT_DIR:-$(dirname "$0")/..}"
 case "${DEPLOY_IMAGE:-}" in ghcr.io/*@sha256:*) ;; *) echo 'Immutable GHCR digest required'; exit 2;; esac
 [ -f .env ] || { echo 'Install private .env first'; exit 2; }
 [ "${DEPLOY_APPROVED:-}" = yes ] || { echo 'Approved change window required'; exit 2; }
 : "${DEPLOY_HEALTH_URL:?set approved HTTPS health URL}"
 case "$DEPLOY_HEALTH_URL" in https://*) ;; *) exit 2;; esac
 # Deployment is intentionally not destructive: no volume deletion. Back up externally before approval.
-set -- -f compose.yaml -f compose.secure.yaml -f compose.release.yaml
+set -- --env-file .env -f compose.yaml -f compose.secure.yaml -f compose.release.yaml
 case "${DEPLOY_MEETING_PROFILE:-none}" in
   none) ;;
   sfu) set -- "$@" -f compose.meeting.yaml ;;
@@ -16,6 +16,14 @@ case "${DEPLOY_MEETING_PROFILE:-none}" in
   sfu-egress) set -- "$@" -f compose.meeting.yaml -f compose.egress.yaml ;;
   sfu-turn-egress) set -- "$@" -f compose.meeting.yaml -f compose.turn.yaml -f compose.egress.yaml ;;
   *) echo 'Invalid approved meeting profile'; exit 2 ;;
+esac
+# Never let inherited shell credentials shadow the synchronized local file.
+unset ADMIN_LOGIN_NUMBER ADMIN_PASSWORD VIEWER_PASSWORD ENGINE_SECRET PAGES_GATEWAY_SECRET PAGES_ADMIN_ENABLED PAGES_GATEWAY_ENABLED
+case "${DEPLOY_PAGES_PROFILE:-none}" in
+  none) ;;
+  dashboard) set -- "$@" -f compose.pages-gateway.yaml ;;
+  local) set -- "$@" -f compose.pages.yaml ;;
+  *) echo 'Invalid approved Pages profile'; exit 2 ;;
 esac
 docker compose "$@" config --quiet
 docker compose "$@" pull engine
