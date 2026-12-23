@@ -6,6 +6,10 @@ on:
         description: Deploy after approved build (requires protected environment and dedicated host)
         type: boolean
         default: false
+      sync_env:
+        description: Synchronize private .env from production secrets before deployment
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -39,6 +43,8 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           node scripts/test-meeting-browser.cjs
+          node scripts/test-studio-ai.cjs
+          node scripts/test-enterprise-schedule.cjs
           curl --fail --location --retry 2 -o /tmp/livekit.tar.gz https://github.com/livekit/livekit/releases/download/v1.9.0/livekit_1.9.0_linux_amd64.tar.gz
           echo "dd6da23f3fab72cc75993ec3a6a579acee075e292a0c46d8d880698d1a397ac5  /tmp/livekit.tar.gz" | sha256sum -c -
           mkdir -p /tmp/livekit-bin && tar -xzf /tmp/livekit.tar.gz -C /tmp/livekit-bin
@@ -64,6 +70,25 @@ jobs:
       contents: read
       packages: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Synchronize private production environment
+        if: inputs.sync_env
+        env:
+          PROJECT_DIR: ${{ vars.STREAMING_PROJECT_DIR }}
+          DEPLOY_APPROVED: "yes"
+          SYNC_ADMIN_LOGIN_NUMBER: ${{ secrets.ADMIN_LOGIN_NUMBER }}
+          SYNC_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SYNC_VIEWER_PASSWORD: ${{ secrets.VIEWER_PASSWORD }}
+          SYNC_ENGINE_SECRET: ${{ secrets.ENGINE_SECRET }}
+          SYNC_PAGES_GATEWAY_SECRET: ${{ secrets.PAGES_GATEWAY_SECRET }}
+          SYNC_PAGES_PROFILE: ${{ vars.STREAMING_PAGES_PROFILE }}
+          SYNC_PAGES_ADMIN_ENABLED: ${{ vars.PAGES_ADMIN_ENABLED }}
+        run: node scripts/sync-deploy-env.mjs "$PROJECT_DIR"
       - name: Deploy to pre-provisioned approved project
         env:
           DEPLOY_IMAGE: ${{ needs.build.outputs.image }}
@@ -71,11 +96,12 @@ jobs:
           DEPLOY_HEALTH_URL: ${{ vars.STREAMING_HEALTH_URL }}
           DEPLOY_APPROVED: "yes"
           DEPLOY_MEETING_PROFILE: ${{ vars.STREAMING_MEETING_PROFILE }}
+          DEPLOY_PAGES_PROFILE: ${{ vars.STREAMING_PAGES_PROFILE }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           test -n "$PROJECT_DIR"
           cd "$PROJECT_DIR"
-          test -f scripts/deploy-release.sh
+          test -f "$GITHUB_WORKSPACE/scripts/deploy-release.sh"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-          sh scripts/deploy-release.sh
+          sh "$GITHUB_WORKSPACE/scripts/deploy-release.sh"
