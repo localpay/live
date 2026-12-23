@@ -2,7 +2,7 @@
 (()=>{
 const $=id=>document.getElementById(id),show=(id,v=true)=>{$(id).hidden=!v},txt=(id,v)=>{$(id).textContent=v};
 let current=null,pending=null,selected=null,preview=null,previewGeneration=0,inCall=false;
-const status=e=>txt('kl-status',e?.message||String(e||''));
+const status=e=>{const message=e?.message||String(e||'');txt('kl-status',message);if(message&&(inCall||!$('kl-prejoin').hidden))toast(message)};
 async function api(p,method='GET',data){const r=await fetch('/api/'+p,{method,credentials:'same-origin',cache:'no-store',headers:method==='POST'?{'Content-Type':'application/json','X-Komsco-Request':'1'}:{},body:data===undefined?undefined:JSON.stringify(data)});let j;try{j=await r.json()}catch{throw Error('회의 서버가 연결되지 않았습니다. 관리자에게 문의하세요.')}if(!r.ok)throw Error(j.error||'서버 연결 실패');return j}
 function stopPreview(){++previewGeneration;if(preview)preview.getTracks().forEach(t=>t.stop());preview=null;$('kl-preview-video').pause();$('kl-preview-video').srcObject=null;show('kl-preview-video',false);show('kl-preview-placeholder');txt('kl-preview-toggle','카메라 미리보기')}
 function authForm(){show('kl-auth');$('kl-auth').scrollIntoView({block:'nearest'});$('kl-username').focus()}
@@ -10,10 +10,10 @@ function setSession(s){current=s?.meetingAvailable&&['employee','admin'].include
 function parseCode(raw){const v=raw.trim();if(/^[a-f0-9]{24}$/i.test(v))return v.toLowerCase();if(/^[0-9\s-]+$/.test(v)){const n=v.replace(/[\s-]/g,'');if(/^\d{11}$/.test(n))return n}
  try{const u=new URL(v,location.origin);if(u.origin===location.origin||u.origin==='https://k-live.pages.dev'){const id=u.searchParams.get('meeting');if(/^[a-f0-9]{24}$/.test(id||''))return id}}catch{}
  throw Error('11자리 회의 번호 또는 K-LIVE 초대 링크를 입력하세요.')}
-function prejoin(r){selected=r;stopPreview();txt('kl-prejoin-title',r.title);txt('kl-prejoin-info','회의 번호 '+(r.code||r.id)+' · 주최 '+r.host+' · '+r.participants+'/'+r.capacity+'명');show('kl-prejoin');$('kl-prejoin').scrollIntoView({block:'nearest'});status('')}
-async function perform(action){if(!current){pending=action;authForm();return}pending=null;try{if(action.type==='join'){prejoin(await window.KomscoMeeting.find(action.code))}else if(action.type==='new'){show('kl-prejoin',false);stopPreview();$('new-meeting-card').scrollIntoView({block:'center'});$('meet-title').focus()}}catch(e){status(e)}}
+function prejoin(r){selected=r;stopPreview();txt('kl-prejoin-title',r.title);txt('kl-prejoin-name',(current?.displayName||'관리자')+' · 임직원 계정');txt('kl-prejoin-info','회의 번호 '+(r.code||r.id)+' · 주최 '+r.host+' · '+r.participants+'/'+r.capacity+'명');show('kl-prejoin');$('kl-prejoin').scrollIntoView({block:'nearest'});status('')}
+async function perform(action){if(!current){pending=action;authForm();return}pending=null;try{if(action.type==='join'){prejoin(await window.KomscoMeeting.find(action.code))}else if(action.type==='new'){show('kl-prejoin',false);stopPreview();$('new-meeting-card').scrollIntoView({block:'center'});$('meet-title').focus()}else if(action.type==='schedule'){$('kl-schedule').scrollIntoView({block:'start'});$('meet-start').focus()}}catch(e){status(e)}}
 $('kl-join-form').onsubmit=e=>{e.preventDefault();try{perform({type:'join',code:parseCode($('kl-room-code').value)})}catch(e){status(e)}};
-$('kl-new').onclick=()=>perform({type:'new'});$('kl-test').onclick=()=>{$('meet-preflight').click()};$('kl-prejoin-devices').onclick=()=>{stopPreview();$('meet-preflight').click()};
+$('kl-schedules').onclick=()=>perform({type:'schedule'});$('kl-new').onclick=()=>perform({type:'new'});$('kl-test').onclick=()=>{$('meet-preflight').click()};$('kl-prejoin-devices').onclick=()=>{stopPreview();$('meet-preflight').click()};
 $('kl-login-toggle').onclick=authForm;$('kl-auth-close').onclick=()=>{show('kl-auth',false);pending=null;txt('kl-auth-error','')};
 $('kl-login-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;txt('kl-auth-error','');try{const r=await api('login','POST',{role:'employee',username:$('kl-username').value,password:$('kl-password').value});if(!r.meetingAvailable)throw Error('회의 서비스 이용 권한 없음');setSession(r);status('');if(pending)await perform(pending)}catch(e){txt('kl-auth-error',e.message)}finally{$('kl-password').value='';b.disabled=false}};
 $('kl-logout').onclick=async()=>{try{if(inCall&&!confirm('회의에서 나가고 로그아웃하시겠습니까?'))return;await window.KomscoMeeting.leave(true);await api('logout','POST',{});setSession(null);show('kl-home');status('로그아웃되었습니다.')}catch(e){status(e)}};
@@ -21,8 +21,28 @@ $('kl-preview-toggle').onclick=async()=>{if(preview){stopPreview();return}const 
 $('kl-prejoin-cancel').onclick=()=>{selected=null;stopPreview();show('kl-prejoin',false)};
 $('kl-prejoin-enter').onclick=async()=>{if(!selected)return;const b=$('kl-prejoin-enter');b.disabled=true;stopPreview();try{const r=await window.KomscoMeeting.find(selected.id);await window.KomscoMeeting.join(r);selected=null;show('kl-prejoin',false)}catch(e){status(e)}finally{b.disabled=false}};
 document.addEventListener('kl-prejoin',e=>prejoin(e.detail));
-document.addEventListener('kl-meeting-state',e=>{inCall=e.detail.active;document.body.classList.toggle('kl-in-call',inCall);show('kl-home',!inCall);if(inCall){show('kl-auth',false);show('kl-prejoin',false);stopPreview();window.scrollTo(0,0)}else{document.body.classList.remove('kl-side-open');$('meet-side-toggle').setAttribute('aria-expanded','false')}});
-$('meet-side-toggle').onclick=()=>{const v=document.body.classList.toggle('kl-side-open');$('meet-side-toggle').setAttribute('aria-expanded',String(v));if(v)$('meet-side').scrollIntoView({block:'nearest'})};
+let panel='people',panelOpen=false,toastTimer=null,elapsedStart=0,unread=0;
+const media=matchMedia('(min-width:992px)');
+function toast(message){txt('kl-toast',message);show('kl-toast');clearTimeout(toastTimer);toastTimer=setTimeout(()=>show('kl-toast',false),3500)}
+function paintPanels(){document.body.classList.toggle('kl-side-open',panelOpen);for(const key of ['people','chat']){const active=panel===key;$('kl-tab-'+key).setAttribute('aria-selected',String(active));$('kl-tab-'+key).tabIndex=active?0:-1;show('kl-panel-'+key,active)}$('meet-side-toggle').setAttribute('aria-expanded',String(panelOpen&&panel==='people'));$('kl-chat-toggle').setAttribute('aria-expanded',String(panelOpen&&panel==='chat'));if(panelOpen&&panel==='chat'){unread=0;show('kl-chat-unread',false);$('meet-chat').scrollTop=$('meet-chat').scrollHeight}}
+function setPanel(key,toggle=false){panelOpen=toggle&&panelOpen&&panel===key?false:true;panel=key;paintPanels();if(panelOpen&&!media.matches)$('meet-side').scrollIntoView({block:'nearest'})}
+$('meet-side-toggle').onclick=()=>setPanel('people',true);$('kl-chat-toggle').onclick=()=>setPanel('chat',true);
+$('kl-panel-close').onclick=()=>{panelOpen=false;paintPanels();$('meet-side-toggle').focus()};
+for(const key of ['people','chat']){$('kl-tab-'+key).onclick=()=>setPanel(key);$('kl-tab-'+key).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'people':e.key==='End'?'chat':key==='people'?'chat':'people';setPanel(next);$('kl-tab-'+next).focus()}}}
+media.addEventListener('change',()=>{if(inCall){panelOpen=media.matches;paintPanels()}});
+document.addEventListener('kl-chat-message',()=>{if(!panelOpen||panel!=='chat'){unread++;txt('kl-chat-unread',unread>99?'99+':String(unread));show('kl-chat-unread')}});
+function selectWork(i){for(let j=0;j<5;j++){const active=i===j;show('kl-work-panel-'+j,active);$('kl-work-tab-'+j).setAttribute('aria-selected',String(active));$('kl-work-tab-'+j).tabIndex=active?0:-1}}
+for(let i=0;i<5;i++){$('kl-work-tab-'+i).onclick=()=>selectWork(i);$('kl-work-tab-'+i).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?4:(i+(e.key==='ArrowRight'?1:4))%5;selectWork(n);$('kl-work-tab-'+n).focus()}}}
+$('meet-open-ws').addEventListener('click',()=>selectWork(0));
+function pressedToggle(id,cls,initial=false){const b=$(id);document.body.classList.toggle(cls,initial);b.setAttribute('aria-pressed',String(initial));b.onclick=()=>{const active=document.body.classList.toggle(cls);b.setAttribute('aria-pressed',String(active))}}
+pressedToggle('kl-preview-mirror','kl-preview-mirrored',true);pressedToggle('kl-self-mirror','kl-self-mirrored',true);pressedToggle('kl-video-fit','kl-video-fill');
+$('kl-copy-number').onclick=async()=>{const n=$('meet-room-code').textContent.replace(/^회의 번호\s*/,'');try{await navigator.clipboard.writeText(n);toast('회의번호를 복사했습니다.')}catch{window.prompt('회의번호 복사',n)}};
+$('kl-fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('이 브라우저에서는 전체 화면을 지원하지 않습니다.')}catch{toast('전체 화면을 실행할 수 없습니다.')}};
+document.addEventListener('fullscreenchange',()=>{$('kl-fullscreen').setAttribute('aria-pressed',String(!!document.fullscreenElement));$('kl-fullscreen').querySelector('span').textContent=document.fullscreenElement?'전체 화면 종료':'전체 화면'});
+new MutationObserver(()=>{if(inCall&&!$('meet-active').hidden){if(!elapsedStart)elapsedStart=Date.now();show('kl-duration')}else{elapsedStart=0;show('kl-duration',false)}}).observe($('meet-active'),{attributes:true,attributeFilter:['hidden']});
+setInterval(()=>{if(elapsedStart){const d=Math.floor((Date.now()-elapsedStart)/1000),h=Math.floor(d/3600),m=Math.floor(d/60)%60;txt('kl-duration',(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(d%60).padStart(2,'0'))}},1000);
+document.addEventListener('kl-meeting-state',e=>{inCall=e.detail.active;document.body.classList.toggle('kl-in-call',inCall);show('kl-home',!inCall);if(inCall){show('kl-auth',false);show('kl-prejoin',false);stopPreview();panel='people';panelOpen=media.matches;unread=0;show('kl-chat-unread',false);paintPanels();window.scrollTo(0,0)}else{elapsedStart=0;show('kl-duration',false);panelOpen=false;paintPanels();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('meet-device-panel').hidden){$('meet-device-close').click()}});
 window.addEventListener('pagehide',stopPreview);
 (async()=>{const invite=new URLSearchParams(location.search).get('meeting');if(invite){$('kl-room-code').value=invite;try{pending={type:'join',code:parseCode(invite)}}catch(e){status(e)}}
  try{const s=await api('session');setSession(s);if(pending)await perform(pending)}catch(e){status('회의 서버 연결이 필요합니다. '+e.message)}})();

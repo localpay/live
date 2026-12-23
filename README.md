@@ -1,7 +1,12 @@
-# K-LIVE / KOMSCO Streaming Engine v1.7.0
+# K-LIVE / KOMSCO Streaming Engine v1.8.0
 한국조폐공사 사내 방송 엔진의 **다중 채널 사내 방송 운영 준비 버전**. Wowza 제품을 설치하지 않으며 MediaMTX 1.22.1 및 FFmpeg를 독립 프로세스로 사용한다. 제어 API·송출 승인·실시간 HLS·녹화·재생 웹 콘솔은 자체 코드다.
 
 > 실험실/개발 PC에서 먼저 실행할 것. 기본 HTTP와 RTMP는 localhost 전용이다. 실제 직원 영상 저장·전송 및 사내 전체 공개 전에 TLS, SSO, 개인정보·보안 검토를 수행해야 한다. 이 릴리스는 320개 방송 시청 세션으로 60초 HLS 합성 영상 요청 시험을 수행했으나 장시간/고화질 실제 시청 및 대규모 회의 성능을 보장하지 않는다.
+
+## v1.8 K-LIVE Meeting Studio
+- 밝은 조작 영역과 네이비 영상 영역, SVG 툴바, 참가자·채팅 독립 탭, 장치 설정 및 협업 도구 탭.
+- PC·태블릿·스마트폰 반응형 배치, 갤러리/발표자 강조/고정, 전체 화면, 영상 채우기, 내 영상 반전, 입장 경과시간 및 회의번호 복사.
+- 기존 v1.7 관리자 분리/Pages 게이트웨이, v1.6 오디오 안전 정책을 유지. [디자인·사용 안내](docs/V1.8_STUDIO_DESIGN.md), [시험 결과](docs/V1.8_TEST_REPORT.md).
 
 ## v1.7 K-LIVE 화상회의 전용 서비스
 - / 화상회의 홈, /admin/ 관리자 번호+비밀번호 로그인 미디어 콘솔. Bootstrap 5.3.8 responsive grid.

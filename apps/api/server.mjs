@@ -81,7 +81,7 @@ const handler=async(req,res)=>{
   baseHeaders(res);
   try{
     const u=new URL(req.url,'http://localhost'),p=u.pathname,method=req.method;
-    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.7.0',haRole:standby?'standby':'active'});
+    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.8.0',haRole:standby?'standby':'active'});
     if(method==='POST'&&req.headers['x-komsco-request']!=='1')return json(res,403,{error:'요청 검증 실패'});
     if(req.externalIdentity&&p.startsWith('/api/admin/'))return json(res,403,{error:'외부 관리 접근 금지'});
     if(p==='/admin'&&['GET','HEAD'].includes(method)){res.writeHead(308,{Location:'/admin/'});return res.end()}
@@ -206,7 +206,7 @@ const auth=http.createServer(async(req,res)=>{
   }catch{return json(res,403,{error:'Forbidden'})}
 });
 web.requestTimeout=10000;auth.requestTimeout=5000;
-web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.7 control ready on '+port));
+web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.8 control ready on '+port));
 if(tls)tls.listen(Number(env.HTTPS_PORT||8443),env.BIND_HOST||'127.0.0.1');
 if(pages)pages.listen(Number(env.PAGES_GATEWAY_PORT||8091),env.PAGES_GATEWAY_BIND||'127.0.0.1');
 if(external)external.listen(Number(env.CF_ACCESS_PORT||8090),env.CF_ACCESS_BIND||'127.0.0.1');
