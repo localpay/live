@@ -23,7 +23,7 @@ jobs:
           echo "dd6da23f3fab72cc75993ec3a6a579acee075e292a0c46d8d880698d1a397ac5  /tmp/livekit.tar.gz" | sha256sum -c -
           mkdir -p /tmp/livekit-bin && tar -xzf /tmp/livekit.tar.gz -C /tmp/livekit-bin
           LIVEKIT_BIN=/tmp/livekit-bin/livekit-server node scripts/test-meeting-browser.cjs
-      - run: npm run build:preview
+      - run: npm run build:preview && npm run build:pages
       - run: docker compose config --quiet
         env:
           ADMIN_PASSWORD: ci-test-only-admin-password-000000
