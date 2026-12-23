@@ -36,7 +36,7 @@ class KoringSFUMedia{
    await p.pc.setRemoteDescription(v.sessionDescription);await p.pc.setLocalDescription(await p.pc.createAnswer());await gathered(p.pc);await this.call('sfu_answer','sub',p,{sessionDescription:desc(p.pc)});await connected(p.pc);this.signature=signature;p.pc.addEventListener('connectionstatechange',()=>{if(this.sub===p&&['failed','closed'].includes(p.pc.connectionState)){this.signature='';this.retryAt=Date.now()+3000;}});this.status('SFU 수신 연결');
   }catch(e){const p=this.sub;this.sub=null;if(p)for(const id of p.streams.keys())this.remove(id);await this.reset('sub',p);this.retryAt=Date.now()+3000;throw e}
  }
- bitrate(){const sender=this.pub?.trans.get('camera')?.sender;if(sender){const p=sender.getParameters();if(p.encodings?.length){p.encodings[0].maxBitrate=1500000;sender.setParameters(p).catch(()=>{})}}}
+ bitrate(){const sender=this.pub?.trans.get('camera')?.sender;if(sender){const p=sender.getParameters();if(p.encodings?.length){p.encodings[0].maxBitrate=({360:450000,720:1500000,1080:2800000})[root.KLiveWorkspace?.resolution?.height]||1500000;sender.setParameters(p).catch(()=>{})}}}
  close(){this.closed=true;for(const p of [this.pub,this.sub])p?.pc.close();this.pub=this.sub=null}
 }
 root.KoringSFUMedia=KoringSFUMedia;if(typeof module!=='undefined')module.exports={KoringSFUMedia,waitState};

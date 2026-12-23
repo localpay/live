@@ -1,4 +1,4 @@
-import {ApiError,random,validId,createRoom,handle,expire,drainCleanup} from './room.mjs';
+import {ApiError,random,validId,createRoom,handle,expire,drainCleanup,pinDigest} from './room.mjs';
 const API='https://rtc.live.cloudflare.com/v1/apps/';
 const MAX_BODY=112000;
 const response=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -9,14 +9,14 @@ function stub(env,binding,id){return env[binding].get(env[binding].idFromName(id
 const internal=(s,op,d)=>s.fetch('https://internal.invalid/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});
 function checkCreate(env,d){if(!env.SFU_APP_ID||!env.SFU_APP_SECRET)deny("SFU 서버 비밀키 설정 필요",503);if(!env.KLIVE_CREATE_CODE||env.KLIVE_CREATE_CODE.length<16)deny('관리자가 회의 생성 코드를 설정해야 합니다.',503);let got=typeof d.createCode==='string'?d.createCode:'',expected=env.KLIVE_CREATE_CODE;let v=got.length^expected.length;for(let i=0;i<expected.length;i++)v|=(got.charCodeAt(i)||0)^expected.charCodeAt(i);if(v!==0)deny('회의 생성 코드 확인 필요',403)}
 function sameOrigin(req){let o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)deny('다른 출처 요청 거부',403)}
-const OPS=new Set(['join','poll','collab_poll','leave','allow','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_answer']);
+const OPS=new Set(['join','poll','collab_poll','leave','allow','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
 export default{async fetch(req,env){try{
- const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.1.0',transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16)});
+ const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.2.0',transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
  if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=u.searchParams.get('room');if(!validId(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
  if(!route.startsWith('/api/'))deny('지원하지 않는 요청',404)
  if(req.method!=='POST')deny('POST 요청 필요',405);sameOrigin(req);const d=await jsonBody(req),op=route.slice(5);
  if(['create','plan_create','join','plan_open'].includes(op)){const ip=req.headers.get('CF-Connecting-IP')||'unknown';const id=await hash(ip);const r=await internal(stub(env,'GATE',id),'limit',{create:op!=='join'});if(!r.ok)deny('요청 한도 초과. 잠시 후 다시 시도하세요.',429);}
- if(op==='create'){checkCreate(env,d);const room=random();return internal(stub(env,'ROOMS',room),'_create',{room,name:d.name,title:d.title,media:d.media})}
+ if(op==='create'){checkCreate(env,d);if(d.pin&&!(typeof d.pin==='string'&&/^\d{6,12}$/.test(d.pin)))deny('회의 비밀번호는 숫자 6~12자리');const room=random();const pinHash=d.pin?await pinDigest(room,d.pin):null;return internal(stub(env,'ROOMS',room),'_create',{room,name:d.name,title:d.title,media:d.media,pinHash})}
  if(op==='plan_create'){checkCreate(env,d);const plan=random();return internal(stub(env,'PLANS',plan),'_create',{plan,kind:d.kind,title:d.title,starts:d.starts})}
  if(['plan_info','plan_open','plan_update','plan_delete'].includes(op)){if(!validId(d.plan))deny('잘못된 예약 코드');return internal(stub(env,'PLANS',d.plan),op,d)}
  if(!OPS.has(op))deny('지원하지 않는 요청',404);
@@ -41,7 +41,7 @@ export class Room {
  async fetch(req){return this.run(async()=>{try{
   await this.load();const pathname=new URL(req.url).pathname;const op=pathname==='/meeting/ws'?'ws':pathname.slice(1);
   if(op==='ws'){if(!this.state||this.state.closed)deny('회의 없음',404);if(this.ctx.getWebSockets().length>=24)deny('알림 연결 한도',429);const pair=new WebSocketPair(),client=pair[0],server=pair[1];this.ctx.acceptWebSocket(server);server.serializeAttachment({id:null,at:Date.now()});return new Response(null,{status:101,webSocket:client})}
-  let d=await req.json();if(op==='_create'){if(this.state)deny('이미 존재하는 회의',409);this.state=createRoom(d,d.room,Date.now());const result=await handle(this.state,'create_result',d,this.providerCall);await this.save();await this.schedule();return response(result)}
+  let d=await req.json();if(op==='_create'){if(this.state)deny('이미 존재하는 회의',409);this.state=createRoom(d,d.room,Date.now());this.state.pinHash=d.pinHash||null;const result=await handle(this.state,'create_result',d,this.providerCall);await this.save();await this.schedule();return response(result)}
   if(!this.state)deny('회의실 없음',404);await expire(this.state,Date.now(),this.providerCall);let result;
   try{result=await handle(this.state,op,d,this.providerCall)}finally{await this.save();await this.schedule();if(!['poll','collab_poll','plan_live'].includes(op))this.notify()}
   return response(result)

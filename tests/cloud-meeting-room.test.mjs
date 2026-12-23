@@ -13,11 +13,45 @@ test('one-time media ticket, expiry and revoked member',async()=>{const f=fixtur
 test('SFU rate limit and forced close retry retention',async()=>{const f=fixture();let s=await f.call('sfu_new',{...f.host,role:'pub'});for(let i=0;i<39;i++)await f.call('sfu_new',{...f.host,role:'pub'});await assert.rejects(f.call('sfu_new',{...f.host,role:'pub'}),{status:429});const g=fixture(),pub=await g.call('sfu_new',{...g.host,role:'pub'});await g.call('sfu_publish',{...g.host,role:'pub',sessionId:pub.sessionId,tracks:[{mid:'0',trackName:'mic'}],sessionDescription:offer});await expire(g.r,80000,async()=>{throw Error('offline')});assert.equal(g.r.cleanup.length,1);await expire(g.r,81000,g.provider);assert.equal(g.r.cleanup.length,0)});
 class Storage{constructor(){this.m=new Map()}async get(k){return this.m.get(k)}async put(k,v){this.m.set(k,structuredClone(v))}async deleteAll(){this.m.clear()}async setAlarm(){}async deleteAlarm(){}}
 function binding(Type,env){let m=new Map();return {idFromName:x=>x,get(id){if(!m.has(id))m.set(id,new Type({storage:new Storage(),getWebSockets:()=>[]},env));return {fetch:(url,opts)=>m.get(id).fetch(url instanceof Request?url:new Request(url,opts))}}}}
-test('Worker HTTP API: secrets required, serialized approval, health and plan',async()=>{const env={KLIVE_CREATE_CODE:'test-code-not-real',SFU_APP_ID:'testing',SFU_APP_SECRET:'not-real'};env.ROOMS=binding(Room,env);env.PLANS=binding(Plan,env);env.GATE=binding(Gate,env);const api=async(op,d)=>Worker.fetch(new Request('https://koring.example/meeting/api/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),env);assert.equal((await api('create',{})).status,403);const h=await Worker.fetch(new Request('https://koring.example/meeting/health'),env);assert.deepEqual(await h.json(),{version:'2.1.0',transport:'cloudflare-realtime-sfu',configured:true});const host=await (await api('create',{createCode:env.KLIVE_CREATE_CODE})).json();assert(host.token);const people=await Promise.all(Array.from({length:7},async()=>await (await api('join',{room:host.room})).json()));const results=await Promise.all(people.map(p=>api('allow',{...host,target:p.id})));assert.equal(results.filter(x=>x.ok).length,5);const p=await api('plan_create',{createCode:env.KLIVE_CREATE_CODE,kind:'personal',title:'weekly'});assert(p.ok);const plan=await p.json();assert.equal((await api('plan_open',{plan:plan.plan,manage:'wrong'})).status,403);assert((await api('plan_open',{plan:plan.plan,manage:plan.manage,name:'host'})).ok);});
+test('Worker HTTP API: secrets required, serialized approval, health and plan',async()=>{const env={KLIVE_CREATE_CODE:'test-code-not-real',SFU_APP_ID:'testing',SFU_APP_SECRET:'not-real'};env.ROOMS=binding(Room,env);env.PLANS=binding(Plan,env);env.GATE=binding(Gate,env);const api=async(op,d)=>Worker.fetch(new Request('https://koring.example/meeting/api/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),env);assert.equal((await api('create',{})).status,403);const h=await Worker.fetch(new Request('https://koring.example/meeting/health'),env);assert.deepEqual(await h.json(),{version:'2.2.0',transport:'cloudflare-realtime-sfu',configured:true,missing:[]});const host=await (await api('create',{createCode:env.KLIVE_CREATE_CODE})).json();assert(host.token);const people=await Promise.all(Array.from({length:7},async()=>await (await api('join',{room:host.room})).json()));const results=await Promise.all(people.map(p=>api('allow',{...host,target:p.id})));assert.equal(results.filter(x=>x.ok).length,5);const p=await api('plan_create',{createCode:env.KLIVE_CREATE_CODE,kind:'personal',title:'weekly'});assert(p.ok);const plan=await p.json();assert.equal((await api('plan_open',{plan:plan.plan,manage:'wrong'})).status,403);assert((await api('plan_open',{plan:plan.plan,manage:plan.manage,name:'host'})).ok);});
 test('Cloud meeting creation throttled independently and health is fail-closed without long code',async()=>{
  const env={KLIVE_CREATE_CODE:'tiny',SFU_APP_ID:'fake',SFU_APP_SECRET:'fake'};env.GATE=binding(Gate,env);env.ROOMS=binding(Room,env);env.PLANS=binding(Plan,env);
  const h=await Worker.fetch(new Request('https://k-live.pages.dev/meeting/health'),env);assert.equal((await h.json()).configured,false);
  const req=()=>new Request('https://k-live.pages.dev/meeting/api/create',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':'192.0.2.1'},body:'{}'});
  for(let i=0;i<8;i++)assert.equal((await Worker.fetch(req(),env)).status,503);
  assert.equal((await Worker.fetch(req(),env)).status,429);
+});
+test('private chat, reactions, board and host policy enforce room privileges',async()=>{
+ const f=fixture(),a=await f.join(),b=await f.join();await f.allow(a);await f.allow(b);
+ await f.call('send',{...a,kind:'chat',target:b.id,payload:'private'});assert.equal((await f.call('poll',f.host)).messages.length,0);assert.equal((await f.call('poll',b)).messages[0].private,true);
+ await f.call('send',{...a,kind:'reaction',payload:'👍'});assert.equal((await f.call('poll',f.host)).messages[0].kind,'reaction');
+ await assert.rejects(f.call('policy',{...a,chat:false}),{status:403});await f.call('policy',{...f.host,chat:false,share:false});await assert.rejects(f.call('send',{...a,kind:'chat',payload:'blocked'}),{status:403});
+ await assert.rejects(f.call('share',{...a,sharing:true}),{status:403});await f.call('board',{...f.host,stroke:{x:0,y:0,x2:1,y2:1,color:'#14253b'}});assert.equal((await f.call('poll',a)).board.strokes.length,1);
+ await assert.rejects(f.call('board',{...a,clear:true}),{status:403});await f.call('board',{...f.host,clear:true});assert.equal((await f.call('poll',b)).board.strokes.length,0);
+});
+test('breakout invalidates old SFU sessions and isolates subscriptions, private messages, board',async()=>{
+ const f=fixture(),a=await f.join(),b=await f.join();await f.allow(a);await f.allow(b);
+ const old=await f.call('sfu_new',{...f.host,role:'pub'});await f.call('sfu_publish',{...f.host,role:'pub',sessionId:old.sessionId,tracks:[{mid:'0',trackName:'mic'}],sessionDescription:offer});await f.call('sfu_ready',{...f.host,role:'pub',sessionId:old.sessionId});
+ await f.call('breakout_config',{...f.host,groups:[{id:'g1',name:'그룹'}],assignments:{[a.id]:'g1'}});
+ await assert.rejects(f.call('breakout_start',a),{status:403});await f.call('breakout_start',f.host);assert(f.calls.some(x=>x.path.includes(old.sessionId+'/tracks/close')));
+ assert.deepEqual((await f.call('poll',a)).people.map(x=>x.id),[a.id]);assert.equal((await f.call('poll',f.host)).allPeople.length,3);
+ await assert.rejects(f.call('sfu_new',{...a,role:'sub',generation:0}),{status:409});
+ const pub=await f.call('sfu_new',{...f.host,role:'pub',generation:1});await f.call('sfu_publish',{...f.host,role:'pub',sessionId:pub.sessionId,tracks:[{mid:'0',trackName:'mic'}],sessionDescription:offer});await f.call('sfu_ready',{...f.host,role:'pub',sessionId:pub.sessionId});
+ const sub=await f.call('sfu_new',{...a,role:'sub',generation:1});await assert.rejects(f.call('sfu_subscribe',{...a,role:'sub',sessionId:sub.sessionId,tracks:[{sessionId:pub.sessionId,trackName:'mic'}]}),{status:403});
+ await assert.rejects(f.call('send',{...a,kind:'chat',target:b.id,payload:'blocked'}),{status:403});
+ await f.call('board',{...a,stroke:{x:0,y:0,x2:1,y2:1,color:'#14253b'}});assert.equal((await f.call('poll',b)).board.strokes.length,0);
+ await f.call('breakout_stop',f.host);assert.equal((await f.call('poll',a)).people.length,3);
+});
+test('breakout refuses a move until provider confirms closure',async()=>{
+ const f=fixture(),a=await f.join();await f.allow(a);const pub=await f.call('sfu_new',{...f.host,role:'pub'});await f.call('sfu_publish',{...f.host,role:'pub',sessionId:pub.sessionId,tracks:[{mid:'0',trackName:'mic'}],sessionDescription:offer});
+ await f.call('breakout_config',{...f.host,groups:[{id:'g1',name:'그룹'}],assignments:{[a.id]:'g1'}});
+ await assert.rejects(handle(f.r,'breakout_start',f.host,async()=>{throw Error('offline')},100),{status:503});assert.equal(f.r.breakouts,false);assert.equal(f.r.mediaPaused,true);
+ await assert.rejects(f.call('sfu_new',{...a,role:'pub'}),{status:503});await f.call('breakout_start',f.host);assert.equal(f.r.breakouts,true);assert.equal(f.r.mediaPaused,false);
+});
+test('optional PIN gates room entry without exposing the digest',async()=>{
+ const env={KLIVE_CREATE_CODE:'test-code-not-real',SFU_APP_ID:'testing',SFU_APP_SECRET:'not-real'};env.ROOMS=binding(Room,env);env.PLANS=binding(Plan,env);env.GATE=binding(Gate,env);const call=(op,d)=>Worker.fetch(new Request('https://k-live.pages.dev/meeting/api/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),env);
+ assert.equal((await call('create',{createCode:env.KLIVE_CREATE_CODE,pin:'abc'})).status,400);
+ const host=await (await call('create',{createCode:env.KLIVE_CREATE_CODE,pin:'123456'})).json();assert.equal(host.pinRequired,true);assert.equal(host.pinHash,undefined);
+ assert.equal((await call('join',{room:host.room,pin:'123457'})).status,403);
+ assert.equal((await call('join',{room:host.room,pin:'123456'})).status,200);
 });

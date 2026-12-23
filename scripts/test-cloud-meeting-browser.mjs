@@ -27,10 +27,10 @@ let browser;try{
  const h=await host.newPage(),g=await guest.newPage(),url='http://127.0.0.1:'+server.address().port;
  for(const p of [h,g]){await p.goto(url);await p.waitForFunction(()=>document.getElementById('connection').textContent==='회의 서버 준비 완료');assert.equal(await p.locator('#start-mic').isChecked(),false);assert.equal(await p.locator('#start-camera').isChecked(),false);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))}
  await h.locator('#name').fill('주최자');await h.locator('#room-title').fill('통합 시험');await h.locator('#create-code').fill(code);await h.locator('#create').click();await h.locator('#meeting').waitFor();
- let promptInvite='';h.on('dialog',async d=>{promptInvite=d.defaultValue();await d.dismiss()});await h.locator('#invite').click();const invite=promptInvite||await h.evaluate(()=>navigator.clipboard.readText());assert(invite.startsWith(url+'/#'));
+ let promptInvite='';h.on('dialog',async d=>{if(d.type()==='confirm'){await d.accept();return}promptInvite=d.defaultValue();await d.dismiss()});await h.locator('#room-panel').click();await h.locator('#invite').click();const invite=promptInvite||await h.evaluate(()=>navigator.clipboard.readText());assert(invite.startsWith(url+'/#'));
  await g.locator('#name').fill('참가자');await g.locator('#room').fill(invite);await g.locator('#join').click();await g.getByText('방장 승인 대기 중',{exact:true}).first().waitFor();
- await h.getByRole('button',{name:'승인',exact:true}).click();await g.locator('#chat #message').waitFor();await g.waitForFunction(()=>!document.getElementById('message').disabled);
- await g.locator('#message').fill('연결 확인');await g.locator('#chat button').click();await h.getByText('참가자: 연결 확인',{exact:true}).waitFor();
+ await h.getByRole('button',{name:'승인',exact:true}).click();await g.waitForFunction(()=>!document.getElementById('chat-open').disabled);await g.locator('#chat-open').click();await h.locator('#chat-open').click();await g.locator('#chat #message').waitFor();await g.waitForFunction(()=>!document.getElementById('message').disabled);
+ await g.locator('#message').fill('연결 확인');await g.locator('#chat button').click();await h.locator('#chatlog').getByText('연결 확인',{exact:true}).waitFor();await g.locator('#panel-close').click();await h.locator('#panel-close').click();
  await g.locator('#speaker').click();assert.match(await g.locator('#speaker').textContent(),/꺼짐/);await h.locator('#leave').click();await g.locator('#lobby').waitFor({timeout:15000});
  console.log('Chromium PC/mobile: actual UI create, invite paste, lobby approval, chat, speaker toggle, host leave and responsive checks passed (mock DO storage, no media).');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}
