@@ -1,0 +1,46 @@
+/* K-LIVE original minimal home & responsive preparation workspace */
+[hidden]{display:none!important}
+body:not(.in-room){background:#f5f6f8;color:#171a20}
+body:not(.in-room) .home-header{height:76px;background:transparent;border:0;box-shadow:none;padding:0 clamp(20px,5vw,84px)}
+body:not(.in-room) main{max-width:1200px;margin:auto;padding:0 24px 24px}
+#lobby.klive-home{display:grid;place-items:center;min-height:calc(100dvh - 130px);background:none;border:0;box-shadow:none;padding:0}
+.home-core{width:min(100%,360px);text-align:center;transform:translateY(-4vh)}
+.home-logo{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 48px}
+.home-logo .klive-mark{width:76px;height:76px;font-size:34px;border-radius:23px;background:#172a43;color:white;display:grid;place-items:center;box-shadow:0 10px 32px #172a4326}
+.home-logo h1{font-size:clamp(35px,7vw,56px);letter-spacing:-.065em;font-weight:750;margin:0;color:#182437}
+.home-actions{display:grid;gap:13px}.home-actions button{display:flex;align-items:center;justify-content:center;gap:10px;height:58px;border-radius:16px;font-weight:650;font-size:17px}
+.home-actions .primary,#prejoin-submit{background:#1466e3;color:white;border:0}
+.home-actions .secondary{background:white;border:1px solid #dce1e8;color:#172a43}
+.home-more{margin-top:28px;color:#606b7a;font-size:14px}.home-more summary{cursor:pointer;display:inline-block}.home-more .management{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#prejoin{margin:24px auto;max-width:1100px;background:#fff;border:1px solid #e4e7ed;border-radius:28px;padding:clamp(18px,3vw,36px);box-shadow:0 20px 70px #18243713}
+.prejoin-head{display:flex;justify-content:space-between;align-items:center}.prejoin-head .klive-brand{font-size:17px}
+#prejoin-title{font-size:30px;letter-spacing:-.045em;margin:26px 0 20px}
+.prejoin-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px}
+.prejoin-left,.prejoin-right{min-width:0;display:flex;flex-direction:column;gap:15px}
+#prejoin .preview{position:relative;aspect-ratio:16/10;background:#172437;border-radius:20px;height:auto;min-height:180px;overflow:hidden;display:grid;place-items:center}
+#preview video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#preview-placeholder{display:grid;place-items:center;gap:12px;color:#dbe3f3}#preview-placeholder svg{width:46px;height:46px}
+.preview-dock{position:absolute;bottom:12px;left:12px;right:12px;display:flex;justify-content:center;gap:8px;z-index:2}
+.preview-dock button,.preview-toggle{background:#fff;color:#172437;border:0;border-radius:12px;padding:10px 15px;display:flex;align-items:center;gap:6px;font-size:13px}
+#prejoin .device-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.prep-tabs{display:flex;gap:4px;padding:5px;background:#eef1f5;border-radius:12px}
+.prep-tabs button{flex:1;border:0;background:transparent;color:#5a6575;white-space:nowrap;padding:10px 4px;font-size:13px;border-radius:9px}
+.prep-tabs button[aria-selected=true]{background:#fff;color:#172437;box-shadow:0 1px 5px #1824371c;font-weight:700}
+.prep-pane{display:grid;gap:10px;align-content:start;min-height:285px;max-height:390px;overflow:auto;padding:2px}
+#prejoin label:not(.preview-toggle){font-size:13px;color:#344358}#prejoin input:not([type=checkbox]),#prejoin select{margin-top:5px;background:white;border:1px solid #dce1e8;color:#182437;border-radius:10px;padding:11px;width:100%}
+#prejoin-submit{margin-top:auto;width:100%;min-height:48px;border-radius:14px;font-size:16px}
+#prejoin-error{color:#ae2739;font-size:13px;white-space:pre-line}#preview-message{min-height:18px;font-size:13px}
+.effects-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.effect-card{display:flex;flex-direction:column;gap:5px;align-items:center;background:transparent!important;border:0!important;padding:0!important;color:inherit;font-size:12px;min-width:0}
+.effect-card .effect-thumb{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:10px;border:2px solid transparent;background:#64748b;overflow:hidden}
+.effect-card[aria-pressed=true] .effect-thumb{outline:2px solid #1677ed;outline-offset:1px}.effect-card:focus-visible{outline:2px solid #1677ed;border-radius:10px}
+.effect-custom{font-size:12px}.effect-custom input{max-width:100%}.effect-source{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0}
+.meeting-brand-name{font-size:15px;letter-spacing:.03em;color:inherit}.room-brand #title{font-size:13px;font-weight:500}
+#dialog-content .effects-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:760px){body:not(.in-room) main{padding:0 12px 20px}.home-header{height:60px!important}.home-core{transform:none}.home-logo{margin-bottom:35px}#prejoin{margin:8px auto;border-radius:20px}.prejoin-grid{grid-template-columns:1fr;gap:18px}.prep-pane{min-height:0;max-height:340px}.prejoin-left{gap:8px}#prejoin .preview{aspect-ratio:16/9}.prejoin-head{gap:8px}#prejoin-title{font-size:24px;margin:16px 0}.home-actions button{height:54px}#dialog-content .effects-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+body:not(.in-room) .home-header{display:none}
+#lobby.klive-home{grid-template-columns:1fr;margin:0 auto;min-height:calc(100dvh - 24px)}
+.klive-mark,.room-brand .klive-mark{background:#172a43;color:#fff;border-radius:12px}
+.meeting-brand-name{font-weight:800;letter-spacing:-.04em}
+body:not(.in-room){--surface:#fff;--surface2:#f4f6f9;--ink:#182437;--muted:#606b7a;--line:#dce1e8;--hover:#edf2f8;color-scheme:light}
+#prejoin .preview .icon svg{color:#dbe3f3}
+#dialog-content .effect-card{color:#eef5fc}

@@ -62,7 +62,7 @@ const egress=new MeetingEgress({db:store.db,sfu,meetings,data,env,channels,audit
 const meetingTimer=setInterval(()=>{if(!standby){meetings.sweep();sfu.reconcile(meetings);egress.refresh().catch(()=>{})}},5000).unref();
 const workspaceTimer=setInterval(()=>{if(!standby&&retention.policy().enabled){workspace.cleanup(retention.policy().days);enterprise.cleanup(retention.policy().days);egress.cleanup(retention.policy().days).catch(()=>{})}},3600000).unref();
 
-const baseHeaders=res=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' "+(sfu.enabled?sfu.url+' '+sfu.url.replace(/^ws/,'http'):'')+"; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")};
+const baseHeaders=res=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' "+(sfu.enabled?sfu.url+' '+sfu.url.replace(/^ws/,'http'):'')+"; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")};
 async function serveFile(req,res,file,mime,range=false){
   const s=await stat(file);if(!s.isFile())throw Error('not found');
   const h={'Content-Type':mime,'Cache-Control':'private, no-store','Accept-Ranges':range?'bytes':'none'};
