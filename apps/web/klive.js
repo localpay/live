@@ -30,6 +30,7 @@ $('meet-side-toggle').onclick=()=>setPanel('people',true);$('kl-chat-toggle').on
 $('kl-panel-close').onclick=()=>{panelOpen=false;paintPanels();$('meet-side-toggle').focus()};
 for(const key of ['people','chat']){$('kl-tab-'+key).onclick=()=>setPanel(key);$('kl-tab-'+key).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'people':e.key==='End'?'chat':key==='people'?'chat':'people';setPanel(next);$('kl-tab-'+next).focus()}}}
 media.addEventListener('change',()=>{if(inCall){panelOpen=media.matches;paintPanels()}});
+document.addEventListener('kl-waiting-changed',e=>{if(!inCall||!e.detail.count)return;if(!panelOpen)setPanel('people');if(panel!=='people')toast('입장 대기 '+e.detail.count+'명 · 참가자 메뉴에서 승인하세요.');else toast('입장 대기 '+e.detail.count+'명')});
 document.addEventListener('kl-chat-message',()=>{if(!panelOpen||panel!=='chat'){unread++;txt('kl-chat-unread',unread>99?'99+':String(unread));show('kl-chat-unread')}});
 function selectWork(i){for(let j=0;j<5;j++){const active=i===j;show('kl-work-panel-'+j,active);$('kl-work-tab-'+j).setAttribute('aria-selected',String(active));$('kl-work-tab-'+j).tabIndex=active?0:-1}}
 for(let i=0;i<5;i++){$('kl-work-tab-'+i).onclick=()=>selectWork(i);$('kl-work-tab-'+i).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?4:(i+(e.key==='ArrowRight'?1:4))%5;selectWork(n);$('kl-work-tab-'+n).focus()}}}
