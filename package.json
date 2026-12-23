@@ -1,6 +1,6 @@
 {
   "name": "komsco-streaming-engine",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "build:pages": "node scripts/build-preview.mjs --pages"
   },
   "dependencies": {
+    "@mediapipe/selfie_segmentation": "0.1.1675465747",
     "bootstrap": "5.3.8",
     "hls.js": "1.7.5",
     "livekit-client": "2.15.4",

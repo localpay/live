@@ -1,0 +1,5 @@
+MediaPipe Selfie Segmentation, @mediapipe/selfie_segmentation 0.1.1675465747
+Package author: mhays@google.com (npm package metadata).
+License: Apache License, Version 2.0.
+Third-party package distributed unmodified via npm; K-LIVE calls its browser API.
+Project: https://github.com/google-ai-edge/mediapipe

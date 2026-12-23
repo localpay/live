@@ -1,0 +1,115 @@
+=== Initial regression ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.9.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ worker fixed paths and single quality copy (1.435922ms)
+MediaMTX integration not run: set MEDIAMTX_BIN
+SIGSTOP during demo: stale HLS watchdog, forced stop and automatic recovery passed
+Manual FFmpeg restart recovered without stopping session
+Manual stop prevents automatic resurrection
+Actual HLS generated, finalized MP4 probe OK, session access and byte-range passed
+Fragmented MP4 startup recovery passed (simulated unfinalized filename)
+✔ actual FFmpeg media, login, authorization, recording, range, optional real MediaMTX RTMP integration (36049.912353ms)
+✔ scope AND, migration, external allowlist, retention protects public/partial and checksummed offline restore (141.475948ms)
+✔ Cloudflare JWT signature, issuer, audience, expiry, algorithm and missing token fail closed (93.93954ms)
+HTTPS + scoped demo HLS passed; RTMPS skipped
+Offline snapshot, fenced standby write denial and manually promoted demo HLS passed
+✔ real HTTPS with verified local certificate; RTMPS strict mode; scoped HLS access and standby write fence (7413.508242ms)
+✔ K-LIVE separate admin login and trusted Pages origin listener, approved account scope and session separation (1173.659373ms)
+✔ Pages function rejects bad host, cross-origin posts and missing secrets; preserves secure session and fixed origin (19.830556ms)
+✔ audio safety constraints and narrowband guard: sustained tone, no playback, speech/noise and changing pitch (2.841164ms)
+✔ room code claims one audio endpoint, host mute and permit never remotely opens mic (7.942051ms)
+✔ green-screen alpha, pixel spill control, no skin hue key, adaptive hysteresis and speaker hold (7.181694ms)
+✔ reaction admitted participant only, allowlist, isolation, expiry and rate limit (45.69023ms)
+LiveKit SDK Twirp HTTP contract and signed JWT grant verified; fake Twirp endpoint, not SFU RTP test.
+✔ v1.2 SFU real SDK token/grants, Twirp transport contract, waiting admission, external scope and reconciliation (187.453898ms)
+✔ v1.3–1.4 persistent booking, file isolation, whiteboard, speech adapter, AI review and retention (56.218325ms)
+Egress state machine verified with simulated worker; actual FFmpeg MP4 and ffprobe checked; no actual LiveKit recording/RTMP relay.
+✔ v1.5 recording and broadcast workflow with simulated SFU egress, actual MP4 probe and expiry (362.033337ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (34.692746ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (2334.129433ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (773.82397ms)
+Demo ABR only; actual RTMP skipped
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (7595.139133ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (1.182709ms)
+✔ rolling recovery window frees expired attempts before latch (0.208875ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (301.359148ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 60278.445668
+=== Targeted post-fix tests ===
+✔ K-LIVE separate admin login and trusted Pages origin listener, approved account scope and session separation (1824.050057ms)
+✔ Pages function rejects bad host, cross-origin posts and missing secrets; preserves secure session and fixed origin (27.790299ms)
+✔ audio safety constraints and narrowband guard: sustained tone, no playback, speech/noise and changing pitch (10.131053ms)
+✔ room code claims one audio endpoint, host mute and permit never remotely opens mic (29.685671ms)
+✔ green-screen alpha, pixel spill control, no skin hue key, adaptive hysteresis and speaker hold (2.165992ms)
+✔ reaction admitted participant only, allowlist, isolation, expiry and rate limit (51.750096ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (43.604172ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (1522.129338ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5722.010895
+=== Initial browser failure ===
+Prejoin camera preview and cleanup passed
+Admin login + employee login, numeric meeting code and invite prejoin verified
+v1.9 reaction expiry, canvas video effect track, quality selection, speaker toggle passed
+P2P — 3 browser participants; six directed inbound audio/video streams verified by WebRTC RTP bytes and decoded frames.
+Audio router diagnostics {"count":1,"bus":"<div id=\"meet-audio-bus\" hidden=\"\" aria-hidden=\"true\"><audio data-meet-audio=\"[test-peer]\"></audio></div>","rtc":[{"state":"connected","transceivers":[{"direction":"sendonly","kind":"audio","muted":true,"state":"live"},{"direction":"sendonly","kind":"video","muted":true,"state":"live"}]},{"state":"connected","transceivers":[{"direction":null,"kind":"audio","muted":true,"state":"live"},{"direction":null,"kind":"video","muted":true,"state":"live"},{"direction":"recvonly","kind":"audio","muted":false,"state":"live"},{"direction":"recvonly","kind":"video","muted":false,"state":"live"}]}],"note":"마이크 연결 완료","error":""} []
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+1 !== 2
+
+    at /workspace/scratch/c71aa644815a/KOMSCO_Streaming_Engine_v1.9/scripts/test-meeting-browser.cjs:33:657 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 1,
+  expected: 2,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+=== Final 3-browser integration ===
+Prejoin camera preview and cleanup passed
+Admin login + employee login, numeric meeting code and invite prejoin verified
+v1.9 reaction expiry, canvas video effect track + remote composite, quality selection, speaker toggle passed
+P2P — 3 browser participants; six directed inbound audio/video streams verified by WebRTC RTP bytes and decoded frames.
+Audio isolation, half duplex, one audio endpoint per room code, host mute and explicit re-enable, local microphone test passed
+Workspace file sharing, manual transcript and synchronized whiteboard UI passed.
+Lobby admission, chat, hand raise, lock, host end, peer teardown and mobile layout passed
+=== Final AI model and responsive layout ===
+Five responsive call viewports: no horizontal overflow
+warning I0000 00:00:1797956882.203000       1 gl_context_webgl.cc:151] Successfully created a WebGL context with major version 3 and handle 3
+warning I0000 00:00:1797956882.213000       1 gl_context.cc:359] GL version: 3.0 (OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium)))
+warning W0000 00:00:1797956882.217000       1 gl_context.cc:1000] OpenGL error checking is disabled
+AI canvas output: {
+  w: 640,
+  h: 360,
+  pixel: [ 221, 236, 249, 255 ],
+  label: '[synthetic track]'
+}
+warning I0000 00:00:1797956894.710000       1 gl_context_webgl.cc:169] Successfully destroyed WebGL context with handle 3
+AI local WebAssembly inference, composited background and cleanup passed
+=== Final preview build ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.9.0 build:preview
+> node scripts/build-preview.mjs
+
+=== Final Pages build ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@1.9.0 build:pages
+> node scripts/build-preview.mjs --pages
+

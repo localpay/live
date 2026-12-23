@@ -60,7 +60,7 @@ const egress=new MeetingEgress({db:store.db,sfu,meetings,data,env,channels,audit
 const meetingTimer=setInterval(()=>{if(!standby){meetings.sweep();sfu.reconcile(meetings);egress.refresh().catch(()=>{})}},5000).unref();
 const workspaceTimer=setInterval(()=>{if(!standby&&retention.policy().enabled){workspace.cleanup(retention.policy().days);egress.cleanup(retention.policy().days).catch(()=>{})}},3600000).unref();
 
-const baseHeaders=res=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' "+(sfu.enabled?sfu.url+' '+sfu.url.replace(/^ws/,'http'):'')+"; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")};
+const baseHeaders=res=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' "+(sfu.enabled?sfu.url+' '+sfu.url.replace(/^ws/,'http'):'')+"; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")};
 async function serveFile(req,res,file,mime,range=false){
   const s=await stat(file);if(!s.isFile())throw Error('not found');
   const h={'Content-Type':mime,'Cache-Control':'private, no-store','Accept-Ranges':range?'bytes':'none'};
@@ -76,12 +76,12 @@ async function serveFile(req,res,file,mime,range=false){
   if(req.method==='HEAD'||!s.size)return res.end();
   const stream=createReadStream(file,{start,end});stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
 }
-const files={'/admin/':'admin/index.html','/admin/index.html':'admin/index.html','/klive.js':'klive.js','/klive.css':'klive.css','/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting-audio.js':'meeting-audio.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
+const files={'/admin/':'admin/index.html','/admin/index.html':'admin/index.html','/klive.js':'klive.js','/klive.css':'klive.css','/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting-studio.js':'meeting-studio.js','/meeting-audio.js':'meeting-audio.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
 const handler=async(req,res)=>{
   baseHeaders(res);
   try{
     const u=new URL(req.url,'http://localhost'),p=u.pathname,method=req.method;
-    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.8.0',haRole:standby?'standby':'active'});
+    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.9.0',haRole:standby?'standby':'active'});
     if(method==='POST'&&req.headers['x-komsco-request']!=='1')return json(res,403,{error:'요청 검증 실패'});
     if(req.externalIdentity&&p.startsWith('/api/admin/'))return json(res,403,{error:'외부 관리 접근 금지'});
     if(p==='/admin'&&['GET','HEAD'].includes(method)){res.writeHead(308,{Location:'/admin/'});return res.end()}
@@ -102,6 +102,13 @@ const handler=async(req,res)=>{
     if(p==='/api/logout'&&method==='POST'){sessions.delete(cookie(req));res.setHeader('Set-Cookie',cookieHeader('',0,req));return json(res,200,{ok:true})}
     if((method==='GET'||method==='HEAD')&&files[p])return await serveFile(req,res,path.join(root,'apps/web',files[p]),p.endsWith('.js')?'text/javascript; charset=utf-8':p.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
     if(p==='/vendor/bootstrap.min.css'&&method==='GET')return await serveFile(req,res,path.join(root,'node_modules/bootstrap/dist/css/bootstrap.min.css'),'text/css; charset=utf-8');
+    if(method==='GET'&&p.startsWith('/vendor/seg/')){
+      const name=p.slice('/vendor/seg/'.length);if(['LICENSE.txt','NOTICE.txt'].includes(name))return await serveFile(req,res,path.join(root,'docs','MEDIAPIPE-'+name),'text/plain; charset=utf-8');
+      const allowed=/^selfie_segmentation(?:_landscape)?\.tflite$|^selfie_segmentation\.(js|binarypb)$|^selfie_segmentation_solution_(?:simd_)?wasm_bin\.(js|wasm|data)$/;
+      if(!allowed.test(name))return json(res,404,{error:'모델 파일 없음'});
+      const mime=name.endsWith('.js')?'text/javascript; charset=utf-8':name.endsWith('.wasm')?'application/wasm':'application/octet-stream';
+      return await serveFile(req,res,path.join(root,'node_modules/@mediapipe/selfie_segmentation',name),mime);
+    }
     if(p==='/vendor/livekit.js'&&method==='GET')return await serveFile(req,res,path.join(root,'node_modules/livekit-client/dist/livekit-client.umd.js'),'text/javascript; charset=utf-8');
     if(p==='/vendor/hls.min.js'&&method==='GET'){
       const f=path.join(root,'node_modules/hls.js/dist/hls.min.js');
@@ -129,7 +136,7 @@ const handler=async(req,res)=>{
         }
         if(p==='/api/meetings'&&method==='GET')return json(res,200,meetings.list(s));
         if(p==='/api/meetings'&&method==='POST')return json(res,201,await meetings.create(s,await body(req)));
-        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|signal|chat|state|leave|manage|credential|audio)$/.exec(p);
+        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|signal|chat|state|leave|manage|credential|audio|reaction)$/.exec(p);
         if(!m)return json(res,404,{error:'회의 API 없음'});
         const [,rid,action]=m,key=cookie(req);
         if(action==='poll'&&method==='GET'){const d=meetings.poll(s,key,rid,u.searchParams.get('member'),Number(u.searchParams.get('since')||0));return json(res,200,{...d,recording:egress.list(rid).some(x=>['starting','active','stopping','unknown'].includes(x.status))});}
@@ -206,7 +213,7 @@ const auth=http.createServer(async(req,res)=>{
   }catch{return json(res,403,{error:'Forbidden'})}
 });
 web.requestTimeout=10000;auth.requestTimeout=5000;
-web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.8 control ready on '+port));
+web.listen(port,env.BIND_HOST||'127.0.0.1',()=>console.log('KOMSCO v1.9 control ready on '+port));
 if(tls)tls.listen(Number(env.HTTPS_PORT||8443),env.BIND_HOST||'127.0.0.1');
 if(pages)pages.listen(Number(env.PAGES_GATEWAY_PORT||8091),env.PAGES_GATEWAY_BIND||'127.0.0.1');
 if(external)external.listen(Number(env.CF_ACCESS_PORT||8090),env.CF_ACCESS_BIND||'127.0.0.1');

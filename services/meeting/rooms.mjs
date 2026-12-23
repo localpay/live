@@ -49,10 +49,10 @@ export class Meetings{
   const admitted=host||!r.lobby;
   if(admitted&&[...rt.members.values()].filter(x=>x.admitted).length>=this.capacity(r))fail(409,'회의 참가 인원 한도');
   if(!admitted&&[...rt.members.values()].filter(x=>!x.admitted).length>=(r.mode==='sfu'?100:WAIT_LIMIT))fail(409,'대기실 한도');
-  const m={id:id(),session:sessionKey,identity:who,name:s.employeeRecord?.name||'관리자',host,admitted,last:this.now(),seq:0,ack:0,events:[],rate:[],chatRate:[],audioGroup:'',audioConnected:false,hostMuted:false,state:{mic:false,cam:false,hand:false,share:false}};
+  const m={id:id(),session:sessionKey,identity:who,name:s.employeeRecord?.name||'관리자',host,admitted,last:this.now(),seq:0,ack:0,events:[],rate:[],chatRate:[],reactionRate:[],reaction:null,audioGroup:'',audioConnected:false,hostMuted:false,state:{mic:false,cam:false,hand:false,share:false}};
   rt.members.set(m.id,m);await this.audit('meeting:join:'+r.id);return {member:m.id,admitted}
  }
- roster(rt,admitted){return [...rt.members.values()].filter(m=>m.admitted===admitted).map(m=>({id:m.id,name:m.name,host:m.host,audioConnected:m.audioConnected,hostMuted:m.hostMuted,...m.state}))}
+ roster(rt,admitted){return [...rt.members.values()].filter(m=>m.admitted===admitted).map(m=>({id:m.id,name:m.name,host:m.host,audioConnected:m.audioConnected,hostMuted:m.hostMuted,reaction:m.reaction&&m.reaction.until>this.now()?m.reaction:null,...m.state}))}
  poll(s,key,rid,mid,since=0){
   const [r,rt,m]=this.member(s,key,rid,mid);if(!Number.isSafeInteger(since)||since<0||since>m.seq||since<m.ack)fail(409,'신호 순서 오류');
   m.ack=since;m.events=m.events.filter(x=>x.seq>since);
@@ -75,6 +75,7 @@ export class Meetings{
   to.events.push({seq:++to.seq,from:m.id,kind:b.kind,...payload});return {ok:true}
  }
  chat(s,key,rid,b){const [,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');this.limit(m.chatRate,20,60000);rt.chat.push({id:++rt.chatSeq,from:m.name,text:label(b.text,500),at:this.now()});if(rt.chat.length>100)rt.chat.shift();return {ok:true}}
+ reaction(s,key,rid,b){const [,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');if(!['like','clap','heart','laugh','yes'].includes(b.kind))fail(400,'지원하지 않는 반응');this.limit(m.reactionRate,8,10000);m.reaction={kind:b.kind,until:this.now()+5000};return {ok:true}}
  async audio(s,key,rid,b){
   const [r,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');if(typeof b.connected!=='boolean')fail(400,'오디오 상태 오류');
   const group=typeof b.group==='string'?b.group.trim().toUpperCase():'';if(group&&!/^[A-Z0-9가-힣_-]{1,32}$/.test(group))fail(400,'회의실 코드: 한글·영문·숫자·_- 32자 이내');
