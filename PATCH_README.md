@@ -1,7 +1,9 @@
-# K-LIVE v1.9.0 Smart Meeting 기능 패치
-기준: v1.8.0 Meeting Studio Design Patch 적용 완료 프로젝트. 변경 파일만 포함.
-1. 회의 종료·백업: 소스, .env, 인증서, DB, 볼륨, 녹화 자료. docker compose down -v 금지.
-2. 패치 ZIP을 기존 INSTALL.cmd 위치 기준 상대 경로 그대로 덮어쓴다. 환경변수 및 인증 데이터 유지.
-3. npm ci (추가 모델 의존성 설치 필수). 기존 INSTALL.cmd 또는 승인된 Docker Compose 프로필 재빌드/기동. /는 화상회의, /admin/은 운영 콘솔.
-4. GitHub 변경 소스(패키지 lock 포함) 업로드 후 Cloudflare Pages npm run build:pages, dist, Node 22 이상으로 배포. AI 모델 파일은 빌드 시 dist/vendor/seg에 포함된다. 기존 API 게이트웨이, 도메인/Tunnel, 승인 계정 보존.
-5. docs/V1.9_SMART_MEETING.md 및 docs/V1.9_TEST_REPORT.md 참조. 사내 실제 모바일 단말 및 물리 음향 검증 후 운영 전환.
+# K-LIVE Enterprise v2.0.0 패치 적용
+기준: v1.9.0 Smart Meeting Patch까지 적용한 프로젝트. 변경 및 신규 파일만 포함.
+1. 사용 중인 회의와 송출을 종료하고 기존 소스, .env, SQLite DB, 인증서, Docker 볼륨/녹화/파일을 백업한다. 운영 DB를 복제한 시험 환경에서 먼저 검증. docker compose down -v 금지.
+2. ZIP의 상대 경로 그대로 INSTALL.cmd 위치에 덮어쓴다. 기존 환경변수와 계정은 유지. SQLite 신규 테이블은 기동 시 생성된다.
+3. npm ci; 기존 승인된 설치/Compose 프로필로 재빌드 및 시작. 공개 전 HTTPS·RTMPS·TURN·접근권한 확인.
+4. GitHub에 패치 파일을 반영하고 기존 CI를 통과시킨다. Cloudflare Pages 빌드 npm run build:pages, 출력 dist, Node 22 이상. 기존 API 게이트웨이와 Tunnel 및 Access 승인 정책 유지. 실제 배포는 운영자가 수행.
+5. / 에서 직원 인증 후 화상회의, /admin/ 에서 관리자 번호+비밀번호 인증 후 운영 콘솔 및 통계. 
+6. docs/V2.0_ENTERPRISE_OPERATIONS.md 및 docs/V2.0_TEST_REPORT.md 참조. 실제 단말·망 환경, SFU 300인 및 음향/이중화 인수시험 전 정식 운영 승인 금지.
+롤백은 신규 회의·데이터 수집을 종료하고 승인된 백업으로 소스와 DB 및 볼륨을 함께 복구한다. 복구 이후 생성된 자료가 유실될 수 있으므로 먼저 별도 보존한다.

@@ -33,3 +33,19 @@
 .kl-video-settings .kl-confirm{display:flex;align-items:center;gap:8px;font-size:13px}
 .kl-video-settings .kl-confirm input{width:auto}
 @media(max-width:575.98px){.kl-video-settings{grid-template-columns:1fr}.kl-reactions{margin-inline-start:0}.kl-studio-strip>button{font-size:11px;padding:5px 7px}.kl-reactions button{width:34px;height:34px}.kl-reaction-float{top:4px;left:4px}}
+
+/* Enterprise meeting tools */
+.kl-enterprise-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:7px 0}
+.kl-enterprise-tools button{min-height:36px;font-size:12px}
+#meet-enterprise-alert{color:#285e9a;font-size:12px}
+.kl-enterprise-panel{padding:14px;margin:6px 0 12px;scroll-margin-top:80px}
+.kl-enterprise-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.kl-enterprise-grid>div{min-width:0;background:#f5f8fc;border-radius:12px;padding:12px}
+.kl-enterprise-grid form{display:grid;gap:8px;margin-bottom:12px}
+.kl-enterprise-grid textarea,.kl-enterprise-grid input:not([type=checkbox]){display:block;width:100%;min-width:0}
+.kl-enterprise-grid fieldset{border:0;padding:0;min-width:0}.kl-enterprise-grid legend{font-size:13px;font-weight:650}.kl-group-members{max-height:150px;overflow:auto;display:grid;gap:6px}
+.kl-enterprise-card{padding:11px;border:1px solid #dce5ef;border-radius:10px;background:white;margin:8px 0;overflow-wrap:anywhere}.kl-enterprise-card h4{font-size:14px;margin:0 0 7px}.kl-enterprise-card button{margin:3px 3px 3px 0}.kl-poll-choice{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0}
+.kl-live-caption{background:#17243a;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;font-size:14px;overflow-wrap:anywhere}.klive #meet-auto-minutes-wrap{margin-top:10px;font-size:13px;display:block}
+@media(max-width:700px){.kl-enterprise-grid{grid-template-columns:1fr}.kl-enterprise-panel{padding:9px}.kl-enterprise-tools button{font-size:11px}}
+
+#meet-recording-preview{display:block;width:100%;max-height:450px;border-radius:12px;background:#17243a;margin:12px 0}

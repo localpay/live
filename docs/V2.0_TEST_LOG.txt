@@ -1,0 +1,57 @@
+=== Full regression ===
+✔ simulated 300 SFU participants, control-plane poll only (no media RTP) (781.218575ms)
+✔ green-screen alpha, pixel spill control, no skin hue key, adaptive hysteresis and speaker hold (3.277812ms)
+✔ reaction admitted participant only, allowlist, isolation, expiry and rate limit (18.401372ms)
+LiveKit SDK Twirp HTTP contract and signed JWT grant verified; fake Twirp endpoint, not SFU RTP test.
+✔ v1.2 SFU real SDK token/grants, Twirp transport contract, waiting admission, external scope and reconciliation (155.014268ms)
+✔ v1.3–1.4 persistent booking, file isolation, whiteboard, speech adapter, AI review and retention (44.691485ms)
+Egress state machine verified with simulated worker; actual FFmpeg MP4 and ffprobe checked; no actual LiveKit recording/RTMP relay.
+✔ v1.5 recording and broadcast workflow with simulated SFU egress, actual MP4 probe and expiry (460.529273ms)
+✔ meeting bounded membership, lobby, credentials, lock, targeted queue, timeout and persistence (34.741487ms)
+✔ meeting HTTP authorization, department/site constraints, chat isolation, logout revocation and end (1016.028088ms)
+✔ SQLite employee credentials, persistent schedules, channel settings and VOD approvals (508.557404ms)
+Demo ABR only; actual RTMP skipped
+Concurrent channel isolation, publish/unpublish, employee session revocation passed
+✔ real concurrent ABR channels, employee access, channel isolation and VOD publication (7498.379177ms)
+✔ bounded exponential recovery, ready does not reset budget, circuit stays latched (5.233074ms)
+✔ rolling recovery window frees expired attempts before latch (0.260509ms)
+✔ journal caps history, rotates, persists and rejects unknown or sensitive fields (95.41897ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56617.415489
+=== Enterprise final ===
+✔ enterprise: separate breakout rooms, admission, no cross-room signaling, return, votes, schedule edit, statistics and minutes (65.08149ms)
+Simulated SFU control only: {"participants":300,"polls":900,"elapsedMs":165,"p95Ms":0.3}
+✔ simulated 300 SFU participants, control-plane poll only (no media RTP) (769.988887ms)
+✔ enterprise restart closes live rooms, outstanding votes, attendance and interrupted summary safely (7.695187ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1101.328646
+=== Chromium meeting ===
+Prejoin camera preview and cleanup passed
+Admin login + employee login, numeric meeting code and invite prejoin verified
+v1.9 reaction expiry, canvas video effect track + remote composite, quality selection, speaker toggle passed
+P2P — 3 browser participants; six directed inbound audio/video streams verified by WebRTC RTP bytes and decoded frames.
+Audio isolation, half duplex, one audio endpoint per room code, host mute and explicit re-enable, local microphone test passed
+Workspace file sharing, manual transcript and synchronized whiteboard UI passed.
+Enterprise voting, caption, isolated two-browser breakout RTP and chat, explicit return to main passed
+Admin-only meeting statistics UI passed
+Lobby admission, chat, hand raise, lock, host end, peer teardown and mobile layout passed
+=== Chromium schedule ===
+Schedule create/edit, downloaded ICS, schedule invite link, active call and five responsive viewports passed
+=== Pages build ===
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> komsco-streaming-engine@2.0.0 build:pages
+> node scripts/build-preview.mjs --pages
+
