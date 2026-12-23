@@ -3,6 +3,10 @@
 
 > 실험실/개발 PC에서 먼저 실행할 것. 기본 HTTP와 RTMP는 localhost 전용이다. 실제 직원 영상 저장·전송 및 사내 전체 공개 전에 TLS, SSO, 개인정보·보안 검토를 수행해야 한다. 이 릴리스는 320개 방송 시청 세션으로 60초 HLS 합성 영상 요청 시험을 수행했으나 장시간/고화질 실제 시청 및 대규모 회의 성능을 보장하지 않는다.
 
+## v2.1 K-LIVE Cloud Meeting
+- 첨부 Koring SFU 회의 모듈을 Cloudflare Worker/Durable Objects 기반으로 이식. Pages 홈은 새 회의 UI, /admin/는 기존 자체 방송 엔진 유지.
+- 회의용 자체 서버/별도 TURN/Tunnel 불필요. [간편 설정](docs/V2.1_CLOUD_MEETING_SETUP.md). 최대 6명, 주최자 생성 코드와 승인 방식. 기존 회사 계정/중앙 운영 회의 데이터와 별개. 실제 미디어·기관 보안 승인 전 검증 필요.
+
 ## v2.0.1 배포 자동화 패치
 - 승인된 GitHub Actions 운영 배포에서 Environment Secrets를 자체 운영 서버의 private .env로 동기화한다. Pages 화면 빌드에는 비밀값을 전달하지 않는다.
 - [GitHub 설정 및 설치 안내](docs/V2.0.1_GITHUB_SECRETS_DEPLOYMENT.md). 앱 표시 버전은 v2.0.0 유지.

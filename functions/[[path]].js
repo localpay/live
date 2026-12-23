@@ -1,8 +1,17 @@
 // Cloudflare Pages Function. Never put origin credentials into public JS or build output.
 export async function onRequest({request,env,next}){
  const url=new URL(request.url),path=url.pathname;
- if(!/^\/(api|media|recordings)\//.test(path))return next();
+
  const fail=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ if(path==='/meeting/health'||path==='/meeting/ws'||/^\/meeting\/api\/[a-z_]+$/.test(path)){
+  const host=env.KLIVE_PUBLIC_HOST||'k-live.pages.dev';
+  if(url.protocol!=='https:'||url.host!==host)return fail(403,'승인된 K-LIVE 주소에서 접속하세요.');
+  const origin=request.headers.get('Origin');
+  if((request.method==='POST'||path==='/meeting/ws')&&origin!==url.origin)return fail(403,'동일 출처 요청 필요');
+  if(!env.KLIVE_MEETING)return fail(503,'Cloudflare Pages에 KLIVE_MEETING 서비스 바인딩을 설정하세요.');
+  try{return await env.KLIVE_MEETING.fetch(request)}catch{return fail(502,'회의 Worker 연결 실패');}
+ }
+ if(!/^\/(api|media|recordings)\//.test(path))return next();
  if(!['GET','HEAD','POST'].includes(request.method))return fail(405,'지원하지 않는 요청');
  const host=env.KLIVE_PUBLIC_HOST||'k-live.pages.dev';
  if(url.protocol!=='https:'||url.host!==host)return fail(403,'승인된 K-LIVE 주소에서 접속하세요.');

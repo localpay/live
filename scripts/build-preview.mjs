@@ -10,9 +10,10 @@ await copyFile('docs/MEDIAPIPE-NOTICE.txt','dist/vendor/seg/NOTICE.txt');
 await copyFile('node_modules/bootstrap/dist/css/bootstrap.min.css','dist/vendor/bootstrap.min.css');
 await copyFile('node_modules/bootstrap/LICENSE','dist/vendor/bootstrap-LICENSE.txt');
 if(pages){
+ await copyFile('apps/web/meeting/index.html','dist/index.html');
  await copyFile('node_modules/livekit-client/dist/livekit-client.umd.js','dist/vendor/livekit.js');
  await copyFile('node_modules/hls.js/dist/hls.min.js','dist/vendor/hls.min.js');
- await writeFile('dist/_routes.json',JSON.stringify({version:1,include:['/api/*','/media/*','/recordings/*'],exclude:[]},null,2));
+ await writeFile('dist/_routes.json',JSON.stringify({version:1,include:['/api/*','/media/*','/recordings/*','/meeting/api/*','/meeting/ws','/meeting/health'],exclude:[]},null,2));
 }else{
  await writeFile('dist/vendor/livekit.js','/* Static preview: no SFU. */');
  await writeFile('dist/vendor/hls.min.js','/* Static preview: no media engine. */');

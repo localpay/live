@@ -1,0 +1,36 @@
+import {chromium} from 'playwright';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import assert from 'node:assert/strict';
+import Worker,{Room,Plan,Gate} from '../cloud-meeting/index.mjs';
+class Storage{constructor(){this.m=new Map()}async get(k){return this.m.get(k)}async put(k,v){this.m.set(k,structuredClone(v))}async deleteAll(){this.m.clear()}async setAlarm(){}async deleteAlarm(){}}
+function binding(Type,env){let m=new Map();return {idFromName:x=>x,get(id){if(!m.has(id))m.set(id,new Type({storage:new Storage(),getWebSockets:()=>[]},env));return {fetch:(url,opts)=>m.get(id).fetch(url instanceof Request?url:new Request(url,opts))}}}}
+const env={SFU_APP_ID:'fake-id',SFU_APP_SECRET:'fake-secret',KLIVE_CREATE_CODE:'fake-test-create-code-1234'};env.ROOMS=binding(Room,env);env.PLANS=binding(Plan,env);env.GATE=binding(Gate,env);
+const code=env.KLIVE_CREATE_CODE;
+const server=createServer(async(req,res)=>{try{
+ const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
+ if(url.pathname.startsWith('/meeting/api/')||url.pathname==='/meeting/health'){
+  const chunks=[];for await(const c of req)chunks.push(c);
+  const r=await Worker.fetch(new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})}),env);
+  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());return;
+ }
+ const path=url.pathname==='/'?'index.html':url.pathname.slice(1);
+ const file=resolve('dist',path);if(!file.startsWith(resolve('dist')+'/')){res.writeHead(404);res.end();return}
+ const bytes=await readFile(file);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'})[extname(file)]||'application/octet-stream'});res.end(bytes)
+ }catch{res.writeHead(404);res.end()}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+let browser;try{
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_BIN||undefined,args:['--no-sandbox']});
+ const host=await browser.newContext({viewport:{width:1366,height:900},permissions:['clipboard-read','clipboard-write']});
+ const guest=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const h=await host.newPage(),g=await guest.newPage(),url='http://127.0.0.1:'+server.address().port;
+ for(const p of [h,g]){await p.goto(url);await p.waitForFunction(()=>document.getElementById('connection').textContent==='회의 서버 준비 완료');assert.equal(await p.locator('#start-mic').isChecked(),false);assert.equal(await p.locator('#start-camera').isChecked(),false);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))}
+ await h.locator('#name').fill('주최자');await h.locator('#room-title').fill('통합 시험');await h.locator('#create-code').fill(code);await h.locator('#create').click();await h.locator('#meeting').waitFor();
+ let promptInvite='';h.on('dialog',async d=>{promptInvite=d.defaultValue();await d.dismiss()});await h.locator('#invite').click();const invite=promptInvite||await h.evaluate(()=>navigator.clipboard.readText());assert(invite.startsWith(url+'/#'));
+ await g.locator('#name').fill('참가자');await g.locator('#room').fill(invite);await g.locator('#join').click();await g.getByText('방장 승인 대기 중',{exact:true}).first().waitFor();
+ await h.getByRole('button',{name:'승인',exact:true}).click();await g.locator('#chat #message').waitFor();await g.waitForFunction(()=>!document.getElementById('message').disabled);
+ await g.locator('#message').fill('연결 확인');await g.locator('#chat button').click();await h.getByText('참가자: 연결 확인',{exact:true}).waitFor();
+ await g.locator('#speaker').click();assert.match(await g.locator('#speaker').textContent(),/꺼짐/);await h.locator('#leave').click();await g.locator('#lobby').waitFor({timeout:15000});
+ console.log('Chromium PC/mobile: actual UI create, invite paste, lobby approval, chat, speaker toggle, host leave and responsive checks passed (mock DO storage, no media).');
+}finally{await browser?.close();await new Promise(r=>server.close(r))}
