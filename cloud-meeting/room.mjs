@@ -1,5 +1,5 @@
 // Room + SFU authorization. No provider secrets or SDP persisted.
-export const LIMIT=6, TIMEOUT=75000, LEASE=18000;
+export const LIMIT=20, VIDEO_LIMIT=8, TIMEOUT=90000, LEASE=18000;
 export class ApiError extends Error{constructor(message,status=400){super(message);this.status=status}}
 const fail=(m,s)=>{throw new ApiError(m,s)};
 export const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -16,32 +16,33 @@ function participant(name,approved,now,media){return {id:random(),token:random()
 function count(r){return Object.values(r.people).filter(x=>x.approved).length}
 const zone=p=>p.zone||'main';
 const sameZone=(a,b)=>zone(a)===zone(b);
-function visible(p){return {id:p.id,name:p.name,zone:zone(p),mic:!!p.mic,camera:!!p.camera,sharing:p.sharing,raised:p.raised,media:p.media,publications:p.pub?.ready?p.pub.tracks.map(x=>({sessionId:p.pub.id,trackName:x.name,kind:x.name==='mic'?'audio':'video'})):[]}}
+function visible(p){return {id:p.id,name:p.name,zone:zone(p),mic:!!p.mic,camera:!!p.camera,sharing:p.sharing,raised:p.raised,media:p.media,publications:p.pub?.tracks.filter(x=>x.ready===true||(x.ready===undefined&&p.pub.ready)).map(x=>({sessionId:p.pub.id,trackName:x.name,kind:x.name==='mic'?'audio':'video',layers:x.layers||[]}))||[]}}
 function snapshot(r,p){if(!r.collab||(p&&!sameZone(p,r.people[r.collab.leader]||{})))return null;let {last,...v}=r.collab;return v}
 function auth(r,d){let p=validId(d.id)&&r.people[d.id];if(!p||!equal(p.token,d.token))fail('인증 실패',403);return p}
 function ensureApproved(p){if(!p.approved)fail('방장 승인 필요',403)}
 function stateSession(q){return {id:q.sessionId,tracks:[],ready:false,pending:false}}
 function responseTracks(v,expected){if(!Array.isArray(v.tracks)||v.tracks.length!==expected.length)fail('SFU 트랙 결과 불일치',502);return v.tracks.map((t,i)=>{if(t.errorCode||t.errorDescription||!validMid(t.mid)||t.trackName&&t.trackName!==expected[i].trackName||t.sessionId&&expected[i].sessionId&&t.sessionId!==expected[i].sessionId)fail('SFU 트랙 처리 실패',502);return t})}
 function checkProvider(x){if(!x||typeof x!=='object'||x.errorCode||x.errorDescription)fail('SFU 요청 실패',502);return x}
-async function forceClose(provider,s){if(!s?.tracks?.length)return;const r=checkProvider(await provider('PUT','/sessions/'+s.id+'/tracks/close',{tracks:s.tracks.map(x=>({mid:x.mid})),force:true}));if(!Array.isArray(r.tracks)||r.tracks.length!==s.tracks.length||r.tracks.some(x=>x.errorCode||x.errorDescription))fail('SFU 종료 확인 실패',502)}
-function revoke(r,p){for(const key of ['pub','sub']){if(p[key]?.tracks?.length)r.cleanup.push(p[key]);p[key]=null}p.media=false;p.sharing=false;p.camera=false;p.mic=false;p.ticket=null;if(r.collab?.leader===p.id)r.collab=null}
+async function forceClose(provider,s){if(!s?.tracks?.length)return;let r;try{r=checkProvider(await provider('PUT','/sessions/'+s.id+'/tracks/close',{tracks:s.tracks.map(x=>({mid:x.mid})),force:true}))}catch(e){try{if((await provider('GET','/sessions/'+s.id))?.gone)return}catch{}throw e}if(r.gone)return;const mids=new Set(s.tracks.map(x=>x.mid));if(!Array.isArray(r.tracks)||r.tracks.length!==mids.size||r.tracks.some(x=>!mids.delete(x.mid)||((x.errorCode||x.errorDescription)&&x.errorCode!=='close_track_error'))||mids.size)fail('SFU 종료 확인 실패',502)}
+function revoke(r,p){for(const key of ['pub','sub','view']){if(p[key]?.tracks?.length)r.cleanup.push(p[key]);p[key]=null}p.media=false;p.sharing=false;p.camera=false;p.mic=false;p.ticket=null;if(r.collab?.leader===p.id)r.collab=null}
 function remove(r,p){revoke(r,p);delete r.people[p.id]}
-export async function drainCleanup(r,provider){const keep=[];for(const s of r.cleanup){try{await forceClose(provider,s)}catch{keep.push(s)}}r.cleanup=keep}
-export async function expire(r,now,provider){if(!r)return;const host=r.people[r.host];if(!host||now-host.last>TIMEOUT){for(const p of Object.values(r.people))remove(r,p);r.closed=true}else for(const p of Object.values(r.people))if(now-p.last>TIMEOUT)remove(r,p);if(r.collab&&(!r.people[r.collab.leader]||now-r.collab.last>LEASE))r.collab=null;await drainCleanup(r,provider)}
+export async function drainCleanup(r,provider){const keep=[];for(let i=0;i<r.cleanup.length;i+=4){const batch=r.cleanup.slice(i,i+4);const result=await Promise.allSettled(batch.map(s=>forceClose(provider,s)));for(let j=0;j<batch.length;j++)if(result[j].status==='rejected')keep.push(batch[j])}r.cleanup=keep}
+export async function expire(r,now,provider,cleanup=true){if(!r)return false;const before=Object.keys(r.people).length,hadCollab=!!r.collab;const host=r.people[r.host];if(!host||now-host.last>TIMEOUT){for(const p of Object.values(r.people))remove(r,p);r.closed=true}else for(const p of Object.values(r.people))if(now-p.last>TIMEOUT)remove(r,p);if(r.collab&&(!r.people[r.collab.leader]||now-r.collab.last>LEASE))r.collab=null;if(cleanup)await drainCleanup(r,provider);return before!==Object.keys(r.people).length||hadCollab!==!!r.collab}
 export function createRoom(d,room,now){const p=participant(d.name,true,now,d.media!==false);return {rid:room,host:p.id,title:short(d.title,60)||'Koring 회의',locked:false,people:{[p.id]:p},collab:null,rev:0,closed:false,cleanup:[],groups:[],assignments:{},breakouts:false,generation:0,policy:{chat:true,share:true},boards:{}}}
 export async function pinDigest(room,pin){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(room+':'+pin))),b=>b.toString(16).padStart(2,'0')).join('')}
-function joinResult(r,p,attached=false){return {pinRequired:!!r.pinHash,room:r.rid,id:p.id,token:p.token,host:p.id===r.host,title:r.title,iceServers,attached,name:p.name}}
+function joinResult(r,p,attached=false){return {limit:LIMIT,pinRequired:!!r.pinHash,room:r.rid,id:p.id,token:p.token,host:p.id===r.host,title:r.title,iceServers,attached,name:p.name}}
 export async function handle(r,op,d,provider,now=Date.now()){
  if(!r||r.closed)fail('회의실이 없거나 종료되었습니다.',404);
  if(op==='create_result')return joinResult(r,r.people[r.host]);
  if(op==='plan_live')return {live:true};
- if(op==='join'){if(r.pinHash&&!(typeof d.pin==='string'&&/^\d{6,12}$/.test(d.pin)&&equal(await pinDigest(r.rid,d.pin),r.pinHash)))fail('회의 입장 비밀번호 확인',403);if(r.locked)fail('회의실 잠김',403);if(count(r)>=LIMIT)fail('최대 6명',409);if(Object.keys(r.people).length>=18)fail('대기 인원 초과',429);const p=participant(d.name,false,now,d.media!==false);r.people[p.id]=p;return joinResult(r,p)}
+ if(op==='join'){if(r.pinHash&&!(typeof d.pin==='string'&&/^\d{6,12}$/.test(d.pin)&&equal(await pinDigest(r.rid,d.pin),r.pinHash)))fail('회의 입장 비밀번호 확인',403);if(r.locked)fail('회의실 잠김',403);if(count(r)>=LIMIT)fail('최대 20명',409);if(Object.keys(r.people).length>=40)fail('대기 인원 초과',429);const p=participant(d.name,false,now,d.media!==false);r.people[p.id]=p;return joinResult(r,p)}
  if(op==='media_resume'){const p=Object.values(r.people).find(m=>m.ticket&&m.ticket.expires>=now&&equal(m.ticket.value,d.ticket));if(!p||!p.approved||p.media)fail('연결 코드 만료',403);p.ticket=null;p.media=true;p.last=now;return joinResult(r,p,true)}
  const p=auth(r,d);p.last=now;const host=p.id===r.host;
  r.groups??=[];r.assignments??={};r.policy??={chat:true,share:true};r.boards??={};r.generation??=0;
- if(op==='poll'||op==='collab_poll'){const messages=op==='poll'?p.queue.splice(0):[];return {approved:p.approved,host,locked:r.locked,title:r.title,people:p.approved?Object.values(r.people).filter(x=>x.approved&&sameZone(x,p)).map(visible):[],allPeople:host?Object.values(r.people).filter(x=>x.approved).map(x=>({id:x.id,name:x.name,zone:zone(x)})):[],groups:r.groups,assignments:host?r.assignments:{},breakouts:!!r.breakouts,generation:r.generation,mediaPaused:!!r.mediaPaused,zone:zone(p),policy:r.policy,board:p.approved?(r.boards[zone(p)]||{revision:0,strokes:[]}):null,pending:host?Object.values(r.people).filter(x=>!x.approved).map(visible):[],messages,collab:p.approved?snapshot(r,p):null}}
+ if(op==='poll'||op==='collab_poll'){const messages=op==='poll'?p.queue.splice(0):[];return {limit:LIMIT,approved:p.approved,host,locked:r.locked,title:r.title,people:p.approved?Object.values(r.people).filter(x=>x.approved&&sameZone(x,p)).map(visible):[],allPeople:host?Object.values(r.people).filter(x=>x.approved).map(x=>({id:x.id,name:x.name,zone:zone(x)})):[],groups:r.groups,assignments:host?r.assignments:{},breakouts:!!r.breakouts,generation:r.generation,mediaPaused:!!r.mediaPaused,zone:zone(p),policy:r.policy,board:p.approved?(r.boards[zone(p)]||{revision:0,strokes:[]}):null,pending:host?Object.values(r.people).filter(x=>!x.approved).map(visible):[],messages,collab:p.approved?snapshot(r,p):null}}
  if(op==='leave'){if(host){for(const q of Object.values(r.people))remove(r,q);r.closed=true}else remove(r,p);await drainCleanup(r,provider);return {ok:true}}
- if(['allow','reject','kick','lock'].includes(op)){if(!host)fail('방장 권한 필요',403);if(op==='lock'){r.locked=d.locked===true;return {ok:true}}const q=validId(d.target)&&r.people[d.target];if(!q||q===p)fail('대상 없음',404);if(op==='allow'){if(!q.approved&&count(r)>=LIMIT)fail('최대 6명',409);q.approved=true}else{remove(r,q);await drainCleanup(r,provider)}return {ok:true}}
+ if(op==='allow_many'){if(!host)fail('방장 권한 필요',403);if(!Array.isArray(d.targets)||d.targets.length>LIMIT||new Set(d.targets).size!==d.targets.length||d.targets.some(id=>!validId(id)||!r.people[id]))fail('대기자 확인');const targets=d.targets.map(id=>r.people[id]).filter(q=>!q.approved);if(count(r)+targets.length>LIMIT)fail('회의 정원 초과',409);for(const q of targets)q.approved=true;return {ok:true,count:targets.length}}
+ if(['allow','reject','kick','lock'].includes(op)){if(!host)fail('방장 권한 필요',403);if(op==='lock'){r.locked=d.locked===true;return {ok:true}}const q=validId(d.target)&&r.people[d.target];if(!q||q===p)fail('대상 없음',404);if(op==='allow'){if(!q.approved&&count(r)>=LIMIT)fail('최대 20명',409);q.approved=true}else{remove(r,q);await drainCleanup(r,provider)}return {ok:true}}
  ensureApproved(p);
  if(op==='profile'){p.name=short(d.name,40)||p.name;return {ok:true}}
  if(op==='media_state'){p.mic=d.mic===true;p.camera=d.camera===true;return {ok:true}}
@@ -88,11 +89,11 @@ export async function handle(r,op,d,provider,now=Date.now()){
   for(const q of Object.values(r.people))if(q.approved&&q!==p&&sameZone(q,p)&&(!privateMessage||q.id===d.target)){q.queue.push({from:p.id,name:p.name,kind:d.kind,payload,private:!!privateMessage});while(q.queue.length>100||new TextEncoder().encode(JSON.stringify(q.queue)).length>14000)q.queue.shift()}return {ok:true}
  }
  if(!op.startsWith('sfu_'))fail('지원하지 않는 요청',404);
- if(d.generation!==undefined&&d.generation!==r.generation)fail('미디어 세대 변경',409);if(r.mediaPaused)fail('미디어 재연결 대기 중',503);if(!p.media)fail('미디어 참가자가 아닙니다.',403);if(!p.rate||now-p.rate.at>=60000)p.rate={at:now,n:0};if(++p.rate.n>40)fail('SFU 요청 빈도 초과',429);
- const role=d.role;if(!['pub','sub'].includes(role))fail('잘못된 연결 종류');
+ if(d.generation!==undefined&&d.generation!==r.generation)fail('미디어 세대 변경',409);if(r.mediaPaused)fail('미디어 재연결 대기 중',503);if(!p.media)fail('미디어 참가자가 아닙니다.',403);if(!p.rate||now-p.rate.at>=60000)p.rate={at:now,n:0};if(++p.rate.n>90)fail('SFU 요청 빈도 초과',429);
+ const role=d.role;if(!['pub','sub','view'].includes(role))fail('잘못된 연결 종류');
  if(op==='sfu_new'){
-  if(p[role]){r.cleanup.push(p[role]);p[role]=null;await drainCleanup(r,provider)}
-  if(r.cleanup.length>=20)fail('이전 미디어 종료를 기다려 주세요.',503);
+  if(p[role]){if(p[role].tracks.length)r.cleanup.push(p[role]);p[role]=null;await drainCleanup(r,provider)}
+  if(r.cleanup.length>=60)fail('이전 미디어 종료를 기다려 주세요.',503);
   const v=checkProvider(await provider('POST','/sessions/new'));if(!validSession(v.sessionId))fail('SFU 세션 오류',502);p[role]=stateSession(v);return {sessionId:v.sessionId}
  }
  const s=p[role];if(!s||s.id!==d.sessionId)fail('본인 세션만 요청 가능',403);
@@ -102,22 +103,39 @@ export async function handle(r,op,d,provider,now=Date.now()){
   const tracks=d.tracks.map(t=>{if(!['camera','mic'].includes(t.trackName)||!validMid(t.mid)||s.tracks.some(x=>x.name===t.trackName||x.mid===t.mid))fail('잘못된 발행 트랙');return {location:'local',mid:t.mid,trackName:t.trackName}});
   if(new Set(tracks.map(t=>t.trackName)).size!==tracks.length||new Set(tracks.map(t=>t.mid)).size!==tracks.length)fail('중복 트랙');
   // Record requested mids before upstream call so cleanup can revoke even a partially successful call.
-  s.tracks.push(...tracks.map(t=>({mid:t.mid,name:t.trackName})));s.pending=true;s.ready=false;
-  const v=checkProvider(await provider('POST','/sessions/'+s.id+'/tracks/new',{sessionDescription:description(d.sessionDescription,'offer'),tracks}));
+  const offer=description(d.sessionDescription,'offer');
+  for(const t of s.tracks)t.ready??=s.ready;
+  s.tracks.push(...tracks.map(t=>({mid:t.mid,name:t.trackName,ready:false,layers:t.trackName==='camera'&&offer.sdp.includes('a=simulcast:send')&&offer.sdp.includes('a=rid:q send')&&offer.sdp.includes('a=rid:h send')?['q','h']:[]})));s.pending=true;
+  const v=checkProvider(await provider('POST','/sessions/'+s.id+'/tracks/new',{sessionDescription:offer,tracks}));
   const result=responseTracks(v,tracks);if(result.some((t,i)=>t.mid!==tracks[i].mid))fail('SFU 발행 mid 불일치',502);
   return {sessionDescription:description(v.sessionDescription,'answer'),tracks:result}
  }
- if(op==='sfu_ready'){if(role!=='pub'||!s.pending||!s.tracks.length)fail('발행 연결 없음');s.pending=false;s.ready=true;return {ok:true}}
- if(op==='sfu_subscribe'){
-  if(role!=='sub'||s.pending||s.tracks.length||!Array.isArray(d.tracks)||d.tracks.length===0||d.tracks.length>10)fail('수신 연결 제한');
-  const allowed=Object.values(r.people).filter(q=>q.approved&&q!==p&&sameZone(q,p)&&q.pub?.ready).flatMap(q=>q.pub.tracks.map(t=>({sessionId:q.pub.id,trackName:t.name,owner:q.id})));
-  const tracks=d.tracks.map(t=>{const a=allowed.find(x=>x.sessionId===t.sessionId&&x.trackName===t.trackName);if(!a)fail('같은 방의 승인된 발행만 구독 가능',403);return {location:'remote',sessionId:a.sessionId,trackName:a.trackName}});
-  if(new Set(tracks.map(t=>t.sessionId+':'+t.trackName)).size!==tracks.length)fail('중복 구독');s.pending=true;
-  const v=checkProvider(await provider('POST','/sessions/'+s.id+'/tracks/new',{tracks}));
-  // Keep every returned receiving mid, even on partial success, for forced cleanup.
-  if(Array.isArray(v.tracks))s.tracks=v.tracks.filter(t=>validMid(t.mid)).map(t=>({mid:t.mid,name:t.trackName||''}));
-  const result=responseTracks(v,tracks);return {sessionDescription:description(v.sessionDescription,'offer'),requiresImmediateRenegotiation:true,tracks:result.map((t,i)=>({mid:t.mid,sessionId:tracks[i].sessionId,trackName:tracks[i].trackName}))}
+ if(op==='sfu_ready'){if(role!=='pub'||!s.pending||!s.tracks.length)fail('발행 연결 없음');s.pending=false;s.ready=true;for(const t of s.tracks){t.ready=true;if(t.name==='camera'&&Array.isArray(d.layers))t.layers=(t.layers||[]).filter(rid=>d.layers.includes(rid))}return {ok:true}}
+ if(op==='sfu_unsubscribe'){
+  if(!['sub','view'].includes(role)||s.pending||!Array.isArray(d.mids)||!d.mids.length||new Set(d.mids).size!==d.mids.length||d.mids.some(mid=>!s.tracks.some(t=>t.mid===mid)))fail('본인 수신 트랙만 종료 가능',403);
+  await forceClose(provider,{id:s.id,tracks:s.tracks.filter(t=>d.mids.includes(t.mid))});s.tracks=s.tracks.filter(t=>!d.mids.includes(t.mid));return {ok:true}
  }
- if(op==='sfu_answer'){if(role!=='sub'||!s.pending||!s.tracks.length)fail('대기 중인 수신 협상 없음');checkProvider(await provider('PUT','/sessions/'+s.id+'/renegotiate',{sessionDescription:description(d.sessionDescription,'answer')}));s.pending=false;s.ready=true;return {ok:true}}
+ if(op==='sfu_layer'){
+  if(!['sub','view'].includes(role)||s.pending||!Array.isArray(d.tracks)||!d.tracks.length||d.tracks.length>VIDEO_LIMIT||new Set(d.tracks.map(t=>t.mid)).size!==d.tracks.length)fail('레이어 변경 요청 확인');
+  const tracks=d.tracks.map(t=>{const owned=s.tracks.find(x=>x.mid===t.mid&&x.name==='camera');const q=owned&&Object.values(r.people).find(x=>x.pub?.id===owned.source&&x.approved&&sameZone(x,p));if(!q||!q.pub.tracks.some(x=>x.name==='camera'&&x.layers?.includes(t.rid)))fail('레이어 권한 없음',403);return {mid:t.mid,simulcast:{preferredRid:t.rid,priorityOrdering:'asciibetical',ridNotAvailable:'asciibetical'}}});
+  const v=checkProvider(await provider('PUT','/sessions/'+s.id+'/tracks/update',{tracks}));if(!Array.isArray(v.tracks)||v.tracks.length!==tracks.length||tracks.some(t=>!v.tracks.some(x=>x.mid===t.mid&&!x.errorCode&&!x.errorDescription)))fail('화질 변경 실패',502);return {ok:true}
+ }
+ if(op==='sfu_subscribe'){
+  if(!['sub','view'].includes(role)||s.pending||!Array.isArray(d.tracks)||d.tracks.length===0||d.tracks.length>LIMIT-1+VIDEO_LIMIT)fail('수신 연결 제한');
+  const allowed=Object.values(r.people).filter(q=>q.approved&&q!==p&&sameZone(q,p)).flatMap(q=>visible(q).publications);
+  const tracks=d.tracks.map(t=>{const a=allowed.find(x=>x.sessionId===t.sessionId&&x.trackName===t.trackName);if(!a)fail('같은 방의 승인된 발행만 구독 가능',403);if(role==='view'&&a.trackName!=='camera')fail('영상 수신 전용',403);if(a.trackName==='camera'&&role==='sub'&&p.view)fail('중복 영상 수신 금지',403);if(role==='view'&&p.sub?.tracks.some(x=>x.name==='camera'))fail('중복 영상 수신 금지',403);
+   return {location:'remote',sessionId:a.sessionId,trackName:a.trackName,...(a.layers.includes(t.rid)?{simulcast:{preferredRid:t.rid,priorityOrdering:'asciibetical',ridNotAvailable:'asciibetical'}}:{})}});
+  const keys=tracks.map(t=>t.sessionId+':'+t.trackName);if(new Set(keys).size!==tracks.length||tracks.some(t=>s.tracks.some(x=>x.source===t.sessionId&&x.name===t.trackName)))fail('중복 구독');
+  if(s.tracks.filter(x=>x.name==='mic').length+tracks.filter(x=>x.trackName==='mic').length>LIMIT-1||s.tracks.filter(x=>x.name==='camera').length+tracks.filter(x=>x.trackName==='camera').length>VIDEO_LIMIT)fail('수신 트랙 한도 초과',409);
+  s.pending=true;
+  const v=checkProvider(await provider('POST','/sessions/'+s.id+'/tracks/new',{tracks}));
+  // Retain all returned mids including partial results for cleanup without losing existing subscriptions.
+  if(Array.isArray(v.tracks))for(const [i,t] of v.tracks.entries())if(validMid(t.mid)&&!s.tracks.some(x=>x.mid===t.mid))s.tracks.push({mid:t.mid,name:tracks[i]?.trackName||t.trackName||'',source:tracks[i]?.sessionId||''});
+  const result=responseTracks(v,tracks);if(new Set(result.map(t=>t.mid)).size!==result.length)fail('중복 수신 mid',502);
+  const needsAnswer=!!v.sessionDescription||v.requiresImmediateRenegotiation===true;
+  if(!needsAnswer){if(!s.ready)fail('최초 수신에 SDP 필요',502);s.pending=false}
+  return {...(needsAnswer?{sessionDescription:description(v.sessionDescription,'offer')}:{}),requiresImmediateRenegotiation:needsAnswer,tracks:result.map((t,i)=>({mid:t.mid,sessionId:tracks[i].sessionId,trackName:tracks[i].trackName}))}
+ }
+ if(op==='sfu_answer'){if(!['sub','view'].includes(role)||!s.pending||!s.tracks.length)fail('대기 중인 수신 협상 없음');checkProvider(await provider('PUT','/sessions/'+s.id+'/renegotiate',{sessionDescription:description(d.sessionDescription,'answer')}));s.pending=false;s.ready=true;return {ok:true}}
  fail('지원하지 않는 SFU 요청',404)
 }

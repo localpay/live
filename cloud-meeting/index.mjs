@@ -9,9 +9,9 @@ function stub(env,binding,id){return env[binding].get(env[binding].idFromName(id
 const internal=(s,op,d)=>s.fetch('https://internal.invalid/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});
 function checkCreate(env,d){if(!env.SFU_APP_ID||!env.SFU_APP_SECRET)deny("SFU 서버 비밀키 설정 필요",503);if(!env.KLIVE_CREATE_CODE||env.KLIVE_CREATE_CODE.length<16)deny('관리자가 회의 생성 코드를 설정해야 합니다.',503);let got=typeof d.createCode==='string'?d.createCode:'',expected=env.KLIVE_CREATE_CODE;let v=got.length^expected.length;for(let i=0;i<expected.length;i++)v|=(got.charCodeAt(i)||0)^expected.charCodeAt(i);if(v!==0)deny('회의 생성 코드 확인 필요',403)}
 function sameOrigin(req){let o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)deny('다른 출처 요청 거부',403)}
-const OPS=new Set(['join','poll','collab_poll','leave','allow','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
+const OPS=new Set(['join','poll','collab_poll','leave','allow','allow_many','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
 export default{async fetch(req,env){try{
- const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.2.0',transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
+ const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.3.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
  if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=u.searchParams.get('room');if(!validId(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
  if(!route.startsWith('/api/'))deny('지원하지 않는 요청',404)
  if(req.method!=='POST')deny('POST 요청 필요',405);sameOrigin(req);const d=await jsonBody(req),op=route.slice(5);
@@ -24,30 +24,36 @@ export default{async fetch(req,env){try{
  return internal(stub(env,'ROOMS',room),op,d)
  }catch(e){return error(e)}}};
 export class Room {
- constructor(ctx,env){this.ctx=ctx;this.env=env;this.chain=Promise.resolve();this.state=null;this.loaded=false}
+ constructor(ctx,env){this.ctx=ctx;this.env=env;this.chain=Promise.resolve();this.state=null;this.loaded=false;this.nextAlarm=0;this.lastSaved=0}
  run(fn){const next=this.chain.then(fn);this.chain=next.catch(()=>{});return next}
  async load(){if(!this.loaded){this.state=await this.ctx.storage.get('room')||null;this.loaded=true}}
- async save(){if(this.state)await this.ctx.storage.put('room',this.state)}
+ async save(){if(this.state){await this.ctx.storage.put('room',this.state);this.lastSaved=Date.now()}}
  async provider(method,path,body){
   if(!this.env.SFU_APP_ID||!this.env.SFU_APP_SECRET)deny('SFU 서버 설정 필요',503);
   if(!/^[A-Za-z0-9_-]{1,160}$/.test(this.env.SFU_APP_ID))deny('SFU 앱 ID 설정 오류',503);
   await this.save(); // Persist in-flight resource ownership before external request.
   const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),10000);
-  try{const res=await fetch(API+this.env.SFU_APP_ID+path,{method,headers:{authorization:'Bearer '+this.env.SFU_APP_SECRET,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:ac.signal});let data;try{data=await res.json()}catch{deny('SFU 응답 형식 오류',502)}if(!res.ok||data.errorCode||data.errorDescription)deny('SFU API 처리 실패 ('+res.status+')',502);return data}finally{clearTimeout(timer)}
+  try{const res=await fetch(API+this.env.SFU_APP_ID+path,{method,headers:{authorization:'Bearer '+this.env.SFU_APP_SECRET,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:ac.signal});if(res.status===410&&(method==='GET'||path.endsWith('/tracks/close')))return {gone:true};let data;try{data=await res.json()}catch{deny('SFU 응답 형식 오류',502)}if(!res.ok||data.errorCode||data.errorDescription)deny('SFU API 처리 실패 ('+res.status+')',502);return data}finally{clearTimeout(timer)}
  }
  providerCall=(...args)=>this.provider(...args);
- async schedule(){if(!this.state)return;if(this.state.closed&&!this.state.cleanup.length){for(const ws of this.ctx.getWebSockets())try{ws.close(1000,"room closed")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm();this.state=null;return}await this.ctx.storage.setAlarm(Date.now()+20000)}
+ async schedule(){if(!this.state)return;if(this.state.closed&&!this.state.cleanup.length){for(const ws of this.ctx.getWebSockets())try{ws.close(1000,"room closed")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm();this.state=null;this.nextAlarm=0;return}if(!this.nextAlarm){this.nextAlarm=Date.now()+15000;await this.ctx.storage.setAlarm(this.nextAlarm)}}
  notify(){if(!this.state)return;for(const ws of this.ctx.getWebSockets()){try{const a=ws.deserializeAttachment();if(a?.id&&!this.state.people[a.id]){ws.close(1008,'membership ended');continue}if(a?.id)ws.send(JSON.stringify({type:'changed'}))}catch{}}}
  async fetch(req){return this.run(async()=>{try{
   await this.load();const pathname=new URL(req.url).pathname;const op=pathname==='/meeting/ws'?'ws':pathname.slice(1);
-  if(op==='ws'){if(!this.state||this.state.closed)deny('회의 없음',404);if(this.ctx.getWebSockets().length>=24)deny('알림 연결 한도',429);const pair=new WebSocketPair(),client=pair[0],server=pair[1];this.ctx.acceptWebSocket(server);server.serializeAttachment({id:null,at:Date.now()});return new Response(null,{status:101,webSocket:client})}
+  if(op==='ws'){if(!this.state||this.state.closed)deny('회의 없음',404);if(this.ctx.getWebSockets().length>=64)deny('알림 연결 한도',429);const pair=new WebSocketPair(),client=pair[0],server=pair[1];this.ctx.acceptWebSocket(server);server.serializeAttachment({id:null,at:Date.now()});return new Response(null,{status:101,webSocket:client})}
   let d=await req.json();if(op==='_create'){if(this.state)deny('이미 존재하는 회의',409);this.state=createRoom(d,d.room,Date.now());this.state.pinHash=d.pinHash||null;const result=await handle(this.state,'create_result',d,this.providerCall);await this.save();await this.schedule();return response(result)}
-  if(!this.state)deny('회의실 없음',404);await expire(this.state,Date.now(),this.providerCall);let result;
-  try{result=await handle(this.state,op,d,this.providerCall)}finally{await this.save();await this.schedule();if(!['poll','collab_poll','plan_live'].includes(op))this.notify()}
+  if(!this.state)deny('회의실 없음',404);const expired=await expire(this.state,Date.now(),this.providerCall,false);let result;
+  try{result=await handle(this.state,op,d,this.providerCall)}finally{
+   const polling=['poll','collab_poll','plan_live'].includes(op);
+   if(!polling||expired||result?.messages?.length||Date.now()-this.lastSaved>=10000)await this.save();
+   await this.schedule();
+   const mediaPrivate=['sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','sfu_publish'].includes(op)||(['sfu_new','sfu_reset'].includes(op)&&d.role!=='pub');
+   if(expired||(!polling&&!mediaPrivate))this.notify()
+  }
   return response(result)
  }catch(e){return error(e)}})}
- async alarm(){return this.run(async()=>{await this.load();if(!this.state)return;await expire(this.state,Date.now(),this.providerCall);for(const ws of this.ctx.getWebSockets()){try{const a=ws.deserializeAttachment();if(!a?.id&&Date.now()-(a?.at||0)>20000)ws.close(1008,'auth timeout')}catch{}}this.notify();await this.save();await this.schedule()})}
- async webSocketMessage(ws,msg){return this.run(async()=>{await this.load();if(typeof msg!=='string'||msg.length>2048){ws.close(1008,'invalid message');return}try{const d=JSON.parse(msg),a=ws.deserializeAttachment();if(a?.id)return;const p=this.state?.people?.[d.id];if(!p||p.token!==d.token)throw Error();ws.serializeAttachment({id:p.id,at:Date.now()});ws.send(JSON.stringify({type:'changed'}))}catch{ws.close(1008,'auth failed')}})}
+ async alarm(){return this.run(async()=>{this.nextAlarm=0;await this.load();if(!this.state)return;await expire(this.state,Date.now(),this.providerCall);for(const ws of this.ctx.getWebSockets()){try{const a=ws.deserializeAttachment();if(!a?.id&&Date.now()-(a?.at||0)>20000)ws.close(1008,'auth timeout')}catch{}}this.notify();await this.save();await this.schedule()})}
+ async webSocketMessage(ws,msg){return this.run(async()=>{await this.load();if(typeof msg!=='string'||msg.length>2048){ws.close(1008,'invalid message');return}try{const d=JSON.parse(msg),a=ws.deserializeAttachment();if(a?.id)return;const p=this.state?.people?.[d.id];if(!p||p.token!==d.token)throw Error();for(const old of this.ctx.getWebSockets())if(old!==ws&&old.deserializeAttachment()?.id===p.id)old.close(1000,'replaced');ws.serializeAttachment({id:p.id,at:Date.now()});ws.send(JSON.stringify({type:'changed'}))}catch{ws.close(1008,'auth failed')}})}
  webSocketClose(ws,code,reason){try{ws.close(code,reason)}catch{}}
  webSocketError(ws){try{ws.close(1011,'socket error')}catch{}}
 }
@@ -71,6 +77,6 @@ export class Plan{
 
 export class Gate {
  constructor(ctx){this.ctx=ctx;this.chain=Promise.resolve()}
- fetch(req){const next=this.chain.then(async()=>{const d=await req.json(),now=Date.now();let v=await this.ctx.storage.get('rate')||{start:now,create:0,join:0};if(now-v.start>=60000)v={start:now,create:0,join:0};const key=d.create?'create':'join',limit=d.create?8:30;if(v[key]>=limit)return response({error:'rate limit'},429);v[key]++;await this.ctx.storage.put('rate',v);await this.ctx.storage.setAlarm(v.start+60000);return response({ok:true})});this.chain=next.catch(()=>{});return next}
+ fetch(req){const next=this.chain.then(async()=>{const d=await req.json(),now=Date.now();let v=await this.ctx.storage.get('rate')||{start:now,create:0,join:0};if(now-v.start>=60000)v={start:now,create:0,join:0};const key=d.create?'create':'join',limit=d.create?8:60;if(v[key]>=limit)return response({error:'rate limit'},429);v[key]++;await this.ctx.storage.put('rate',v);await this.ctx.storage.setAlarm(v.start+60000);return response({ok:true})});this.chain=next.catch(()=>{});return next}
  async alarm(){const next=this.chain.then(async()=>{const v=await this.ctx.storage.get('rate');if(v&&Date.now()>=v.start+60000)await this.ctx.storage.deleteAll()});this.chain=next.catch(()=>{});return next}
 }
