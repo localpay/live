@@ -44,3 +44,14 @@ body:not(.in-room) .home-header{display:none}
 body:not(.in-room){--surface:#fff;--surface2:#f4f6f9;--ink:#182437;--muted:#606b7a;--line:#dce1e8;--hover:#edf2f8;color-scheme:light}
 #prejoin .preview .icon svg{color:#dbe3f3}
 #dialog-content .effect-card{color:#eef5fc}
+/* Unified blue camera brand and equal device controls. */
+.klive-mark,.room-brand .klive-mark,.home-logo .klive-mark{background:transparent url('/meeting/effects/klive-camera.svg') center/contain no-repeat;border-radius:0;flex-shrink:0;color:transparent;box-shadow:none}
+.home-logo .klive-mark{filter:drop-shadow(0 8px 15px #2866af30)}
+#prejoin .preview-dock{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100% - 24px,290px);left:50%;right:auto;transform:translateX(-50%);gap:8px;align-items:stretch}
+#prejoin .preview-dock button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;height:44px;min-height:44px;padding:0 6px;margin:0;border:1px solid transparent;border-radius:12px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;background:#fff;color:#172437}
+#prejoin .preview-dock button[aria-pressed=true]{background:#1466e3;color:#fff}
+#prejoin .preview-dock button:focus-visible{outline:2px solid #6eb5ff;outline-offset:2px}
+
+.effect-thumb.blur-thumbnail{filter:blur(3px)}
+/* Legacy .preview button rule was absolute; keep BOTH controls in grid flow. */
+#prejoin .preview-dock button{position:static;inset:auto;z-index:auto}
