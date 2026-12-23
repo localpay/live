@@ -19,11 +19,14 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           node scripts/test-meeting-browser.cjs
+          node scripts/test-studio-ai.cjs
+          node scripts/test-enterprise-schedule.cjs
           curl --fail --location --retry 2 -o /tmp/livekit.tar.gz https://github.com/livekit/livekit/releases/download/v1.9.0/livekit_1.9.0_linux_amd64.tar.gz
           echo "dd6da23f3fab72cc75993ec3a6a579acee075e292a0c46d8d880698d1a397ac5  /tmp/livekit.tar.gz" | sha256sum -c -
           mkdir -p /tmp/livekit-bin && tar -xzf /tmp/livekit.tar.gz -C /tmp/livekit-bin
           LIVEKIT_BIN=/tmp/livekit-bin/livekit-server node scripts/test-meeting-browser.cjs
       - run: npm run build:preview && npm run build:pages
+      - run: node scripts/test-cloud-meeting-browser.mjs
       - run: docker compose config --quiet
         env:
           ADMIN_PASSWORD: ci-test-only-admin-password-000000
