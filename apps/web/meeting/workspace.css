@@ -10,3 +10,19 @@ body.in-room{--bg:#080f1a;--surface:#152337;--surface2:#1c2d43;--ink:#eef5fc;--m
 #videos .tile[hidden]{display:none!important}#remote-audio{display:none!important}
 .in-room #videos:has(.tile:not([hidden]):nth-child(2)){padding-bottom:48px}
 @media(max-width:850px){.stage-controls{bottom:8px}.gallery-nav button{width:31px;height:29px}.in-room #videos{padding-bottom:42px}}
+
+/* Meeting security: accessible native switches in one horizontal row per policy. */
+.security-switch-list{border:1px solid #344b65;border-radius:14px;background:#192b40;overflow:hidden}
+#dialog-content .security-switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:66px;padding:12px 16px;margin:0;cursor:pointer;color:#e6f0fd;font-size:14px;font-weight:600}
+.security-switch-row+.security-switch-row{border-top:1px solid #344b65}
+.security-switch-label{flex:1;min-width:0;overflow-wrap:break-word}
+.security-switch-control{position:relative;display:block;flex:0 0 52px;width:52px;height:30px}
+#dialog-content .security-switch-input{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;margin:0;opacity:0;cursor:pointer}
+.security-switch-track{position:absolute;inset:0;display:block;border:2px solid #8192a7;border-radius:999px;background:#102033;pointer-events:none;transition:background-color .15s,border-color .15s}
+.security-switch-track::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#a8b8c9;transition:transform .15s,background-color .15s}
+.security-switch-input:checked+.security-switch-track{background:#387fdb;border-color:#387fdb}
+.security-switch-input:checked+.security-switch-track::after{transform:translateX(22px);background:#fff}
+.security-switch-input:focus-visible+.security-switch-track{outline:2px solid #9dccff;outline-offset:3px}
+.security-switch-input:disabled+.security-switch-track{opacity:.5}
+@media(max-width:480px){#dialog-content .security-switch-row{min-height:62px;padding:10px 12px;gap:10px}}
+@media(prefers-reduced-motion:reduce){.security-switch-track,.security-switch-track::after{transition:none}}
