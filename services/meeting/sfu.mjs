@@ -1,4 +1,4 @@
-import {AccessToken, RoomServiceClient, EgressClient, EncodedFileOutput, StreamOutput, StreamProtocol, EncodedFileType} from 'livekit-server-sdk';
+import {AccessToken, RoomServiceClient, EgressClient, EncodedFileOutput, StreamOutput, StreamProtocol, EncodedFileType, TrackSource} from 'livekit-server-sdk';
 const fault=(message,status=503)=>Object.assign(Error(message),{status});
 export class SFU {
  constructor(env){
@@ -13,14 +13,17 @@ export class SFU {
   this.egress=new EgressClient(internal.origin,this.key,this.secret,{requestTimeout:8});
   this.capacity=Number(env.MEETING_SFU_CAPACITY||50);if(!Number.isInteger(this.capacity)||this.capacity<7||this.capacity>100)throw Error('Invalid SFU capacity');
  }
+ sources(mic){return [TrackSource.CAMERA,TrackSource.SCREEN_SHARE,...(mic?[TrackSource.MICROPHONE]:[])]}
+ async audioPermission(rid,mid,mic){return this.rooms.updateParticipant(this.name(rid),mid,{permission:{canPublish:true,canSubscribe:true,canPublishData:false,canPublishSources:this.sources(mic)}})}
  name(rid){return 'kse-'+rid}
  async create(rid){if(!this.enabled)throw fault('SFU 미설정');await this.rooms.createRoom({name:this.name(rid),maxParticipants:this.capacity,emptyTimeout:600,departureTimeout:60})}
- async credential(r,m){const t=new AccessToken(this.key,this.secret,{identity:m.id,name:m.name,ttl:'60s'});t.addGrant({room:this.name(r.id),roomJoin:true,canPublish:true,canSubscribe:true,canPublishData:false});return {url:this.url,token:await t.toJwt()}}
+ async credential(r,m){const t=new AccessToken(this.key,this.secret,{identity:m.id,name:m.name,ttl:'60s'});t.addGrant({room:this.name(r.id),roomJoin:true,canPublish:true,canSubscribe:true,canPublishData:false,canPublishSources:this.sources(m.audioConnected&&!m.hostMuted)});return {url:this.url,token:await t.toJwt()}}
  async reconcile(meetings){if(!this.enabled||this.busy)return;this.busy=true;
   try{for(const r of await this.rooms.listRooms()){if(!/^kse-[a-f0-9]{24}$/.test(r.name))continue;const id=r.name.slice(4),rt=meetings.live.get(id);
    if(!rt||meetings.row(id)?.ended){await this.rooms.deleteRoom(r.name);continue}
    for(const p of await this.rooms.listParticipants(r.name)){if(p.kind===2)continue; // ingress/egress service identities are managed by the SFU
-    if(!rt.members.get(p.identity)?.admitted)await this.rooms.removeParticipant(r.name,p.identity).catch(()=>{});
+    const m=rt.members.get(p.identity);if(!m?.admitted)await this.rooms.removeParticipant(r.name,p.identity).catch(()=>{});
+    else if(p.permission){const desired=this.sources(m.audioConnected&&!m.hostMuted),existing=p.permission.canPublishSources||[];if(desired.length!==existing.length||desired.some(x=>!existing.includes(x)))await this.audioPermission(id,p.identity,m.audioConnected&&!m.hostMuted).catch(()=>{})}
    }
   }}catch{}finally{this.busy=false}
  }

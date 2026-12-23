@@ -72,12 +72,12 @@ async function serveFile(req,res,file,mime,range=false){
   if(req.method==='HEAD'||!s.size)return res.end();
   const stream=createReadStream(file,{start,end});stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
 }
-const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
+const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/meeting.js':'meeting.js','/meeting-audio.js':'meeting-audio.js','/meeting.css':'meeting.css','/style.css':'style.css','/preview-config.js':'preview-config.js'};
 const handler=async(req,res)=>{
   baseHeaders(res);
   try{
     const u=new URL(req.url,'http://localhost'),p=u.pathname,method=req.method;
-    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.5.0',haRole:standby?'standby':'active'});
+    if(p==='/healthz'&&method==='GET')return json(res,200,{ok:true,component:'control',version:'1.6.0',haRole:standby?'standby':'active'});
     if(method==='POST'&&req.headers['x-komsco-request']!=='1')return json(res,403,{error:'요청 검증 실패'});
     if(req.externalIdentity&&p.startsWith('/api/admin/'))return json(res,403,{error:'외부 관리 접근 금지'});
     if(p==='/api/login'&&method==='POST'){
@@ -120,7 +120,7 @@ const handler=async(req,res)=>{
         }
         if(p==='/api/meetings'&&method==='GET')return json(res,200,meetings.list(s));
         if(p==='/api/meetings'&&method==='POST')return json(res,201,await meetings.create(s,await body(req)));
-        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|signal|chat|state|leave|manage|credential)$/.exec(p);
+        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|signal|chat|state|leave|manage|credential|audio)$/.exec(p);
         if(!m)return json(res,404,{error:'회의 API 없음'});
         const [,rid,action]=m,key=cookie(req);
         if(action==='poll'&&method==='GET'){const d=meetings.poll(s,key,rid,u.searchParams.get('member'),Number(u.searchParams.get('since')||0));return json(res,200,{...d,recording:egress.list(rid).some(x=>['starting','active','stopping','unknown'].includes(x.status))});}

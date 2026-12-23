@@ -49,14 +49,14 @@ export class Meetings{
   const admitted=host||!r.lobby;
   if(admitted&&[...rt.members.values()].filter(x=>x.admitted).length>=this.capacity(r))fail(409,'회의 참가 인원 한도');
   if(!admitted&&[...rt.members.values()].filter(x=>!x.admitted).length>=(r.mode==='sfu'?100:WAIT_LIMIT))fail(409,'대기실 한도');
-  const m={id:id(),session:sessionKey,identity:who,name:s.employeeRecord?.name||'관리자',host,admitted,last:this.now(),seq:0,ack:0,events:[],rate:[],chatRate:[],state:{mic:false,cam:false,hand:false,share:false}};
+  const m={id:id(),session:sessionKey,identity:who,name:s.employeeRecord?.name||'관리자',host,admitted,last:this.now(),seq:0,ack:0,events:[],rate:[],chatRate:[],audioGroup:'',audioConnected:false,hostMuted:false,state:{mic:false,cam:false,hand:false,share:false}};
   rt.members.set(m.id,m);await this.audit('meeting:join:'+r.id);return {member:m.id,admitted}
  }
- roster(rt,admitted){return [...rt.members.values()].filter(m=>m.admitted===admitted).map(m=>({id:m.id,name:m.name,host:m.host,...m.state}))}
+ roster(rt,admitted){return [...rt.members.values()].filter(m=>m.admitted===admitted).map(m=>({id:m.id,name:m.name,host:m.host,audioConnected:m.audioConnected,hostMuted:m.hostMuted,...m.state}))}
  poll(s,key,rid,mid,since=0){
   const [r,rt,m]=this.member(s,key,rid,mid);if(!Number.isSafeInteger(since)||since<0||since>m.seq||since<m.ack)fail(409,'신호 순서 오류');
   m.ack=since;m.events=m.events.filter(x=>x.seq>since);
-  const result={room:this.publicRoom(r,s),self:m.id,admitted:m.admitted};
+  const result={room:this.publicRoom(r,s),self:m.id,admitted:m.admitted,audio:{connected:m.audioConnected,group:m.audioGroup,hostMuted:m.hostMuted}};
   if(!m.admitted)return result;
   if(!m.ice)m.ice=this.ice(m);
   return {...result,peers:this.roster(rt,true),waiting:this.isHost(r,s)?this.roster(rt,false):[],events:m.events,chat:rt.chat,ice:m.ice}
@@ -75,12 +75,28 @@ export class Meetings{
   to.events.push({seq:++to.seq,from:m.id,kind:b.kind,...payload});return {ok:true}
  }
  chat(s,key,rid,b){const [,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');this.limit(m.chatRate,20,60000);rt.chat.push({id:++rt.chatSeq,from:m.name,text:label(b.text,500),at:this.now()});if(rt.chat.length>100)rt.chat.shift();return {ok:true}}
- state(s,key,rid,b){const [,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');for(const k of ['mic','cam','hand','share'])if(typeof b[k]==='boolean')m.state[k]=b[k];return {ok:true}}
+ async audio(s,key,rid,b){
+  const [r,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');if(typeof b.connected!=='boolean')fail(400,'오디오 상태 오류');
+  const group=typeof b.group==='string'?b.group.trim().toUpperCase():'';if(group&&!/^[A-Z0-9가-힣_-]{1,32}$/.test(group))fail(400,'회의실 코드: 한글·영문·숫자·_- 32자 이내');
+  if(b.connected&&group&&[...rt.members.values()].some(x=>x.id!==m.id&&x.admitted&&x.audioConnected&&x.audioGroup===group))fail(409,'같은 회의실 코드에 이미 오디오 단말이 있습니다. 영상 전용으로 참여하세요.');
+  const old=m.audioConnected;m.audioConnected=b.connected;m.audioGroup=group;if(!m.audioConnected)m.state.mic=false;
+  if(r.mode==='sfu'&&this.sfu?.audioPermission&&old!==m.audioConnected){try{await this.sfu.audioPermission(rid,m.id,m.audioConnected&&!m.hostMuted)}catch{if(b.connected){m.audioConnected=false;m.state.mic=false;fail(503,'SFU 오디오 권한 연결 실패')} /* disconnect locally immediately; reconcile retries server-side */}}
+  return {connected:m.audioConnected,group:m.audioGroup,hostMuted:m.hostMuted}
+ }
+ state(s,key,rid,b){const [,rt,m]=this.member(s,key,rid,b.member);if(!m.admitted)fail(403,'입장 승인 필요');if(typeof b.mic==='boolean')m.state.mic=b.mic&&m.audioConnected&&!m.hostMuted;for(const k of ['cam','hand','share'])if(typeof b[k]==='boolean')m.state[k]=b[k];return {ok:true,hostMuted:m.hostMuted,audioConnected:m.audioConnected}}
  leave(s,key,rid,b){const [r,rt,m]=this.member(s,key,rid,b.member);rt.members.delete(m.id);if(r.mode==='sfu')this.sfu?.remove(rid,m.id);return {ok:true}}
  async manage(s,rid,b){
   const [r,rt]=this.room(s,rid);if(!this.isHost(r,s))fail(403,'회의 주최자 권한 필요');
   if(b.action==='end'){await this.endRoom(rid);await this.audit('meeting:end:'+rid);return {ok:true}}
   if(b.action==='lock'||b.action==='unlock'){this.db.prepare('UPDATE meetings SET locked=? WHERE id=?').run(b.action==='lock'?1:0,rid);return {ok:true}}
+  if(['mute','allow-mic','mute-all','allow-all'].includes(b.action)){
+   const all=b.action.endsWith('-all'),targets=all?[...rt.members.values()].filter(x=>x.admitted&&!x.host):[rt.members.get(b.target)];
+   if(!all&&(!targets[0]?.admitted||targets[0].host))fail(403,'참가자 음성 제어 권한 없음');
+   const muted=b.action==='mute'||b.action==='mute-all';
+   for(const m of targets){m.hostMuted=muted;if(muted)m.state.mic=false}
+   let failures=0;if(r.mode==='sfu'&&this.sfu?.audioPermission){const results=await Promise.allSettled(targets.map(m=>this.sfu.audioPermission(rid,m.id,m.audioConnected&&!m.hostMuted)));failures=results.filter(x=>x.status==='rejected').length}
+   await this.audit('meeting:'+b.action+':'+rid);return {ok:true,affected:targets.length,pending:failures}
+  }
   const target=rt.members.get(b.target);if(!target)fail(404,'참가자 없음');if(target.host)fail(403,'주최자에게 적용할 수 없습니다.');
   if(b.action==='admit'){if(target.admitted)return {ok:true};if([...rt.members.values()].filter(x=>x.admitted).length>=this.capacity(r))fail(409,'회의 참가 인원 한도');target.admitted=true}
   else if(b.action==='deny'||b.action==='kick'){rt.blocked.add(target.identity);rt.members.delete(target.id);if(r.mode==='sfu')await this.sfu?.remove(rid,target.id)}
