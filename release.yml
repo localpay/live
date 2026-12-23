@@ -1,0 +1,83 @@
+name: Approved release
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy after approved build (requires protected environment and dedicated host)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: komsco-streaming-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg openssl
+      - run: npm ci
+      - run: |
+          curl --fail --location --retry 2 -o /tmp/mediamtx.tar.gz https://github.com/bluenviron/mediamtx/releases/download/v1.22.1/mediamtx_v1.22.1_linux_amd64.tar.gz
+          echo "654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13  /tmp/mediamtx.tar.gz" | sha256sum -c -
+          mkdir /tmp/mediamtx-bin
+          tar -xzf /tmp/mediamtx.tar.gz -C /tmp/mediamtx-bin
+          MEDIAMTX_BIN=/tmp/mediamtx-bin/mediamtx npm test
+          npm run build:preview
+          npm run build:pages
+      - name: Chromium P2P and SFU integration
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/test-meeting-browser.cjs
+          node scripts/test-studio-ai.cjs
+          node scripts/test-enterprise-schedule.cjs
+          curl --fail --location --retry 2 -o /tmp/livekit.tar.gz https://github.com/livekit/livekit/releases/download/v1.9.0/livekit_1.9.0_linux_amd64.tar.gz
+          echo "dd6da23f3fab72cc75993ec3a6a579acee075e292a0c46d8d880698d1a397ac5  /tmp/livekit.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/livekit-bin && tar -xzf /tmp/livekit.tar.gz -C /tmp/livekit-bin
+          LIVEKIT_BIN=/tmp/livekit-bin/livekit-server node scripts/test-meeting-browser.cjs
+      - name: Push immutable image
+        id: image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --pull -t "$image:$GITHUB_SHA" .
+          docker push "$image:$GITHUB_SHA"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image:$GITHUB_SHA")
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+  deploy:
+    needs: build
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    environment: komsco-production
+    runs-on: [self-hosted, linux, komsco-streaming-prod]
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy to pre-provisioned approved project
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image }}
+          PROJECT_DIR: ${{ vars.STREAMING_PROJECT_DIR }}
+          DEPLOY_HEALTH_URL: ${{ vars.STREAMING_HEALTH_URL }}
+          DEPLOY_APPROVED: "yes"
+          DEPLOY_MEETING_PROFILE: ${{ vars.STREAMING_MEETING_PROFILE }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -n "$PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          test -f scripts/deploy-release.sh
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          sh scripts/deploy-release.sh
