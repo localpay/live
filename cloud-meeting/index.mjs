@@ -1,4 +1,4 @@
-import {ApiError,random,validId,createRoom,handle,expire,drainCleanup,pinDigest} from './room.mjs';
+import {ApiError,random,validId,inviteCode,validCode,normalizeCode,createRoom,handle,expire,drainCleanup,pinDigest} from './room.mjs';
 const API='https://rtc.live.cloudflare.com/v1/apps/';
 const MAX_BODY=112000;
 const response=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -7,20 +7,22 @@ function deny(m,s=400){throw new ApiError(m,s)}
 async function jsonBody(req){if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json'))deny('JSON 요청 필요',415);const reader=req.body?.getReader();if(!reader)deny('요청 없음');let chunks=[],n=0;while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();deny('요청 크기 한도',413)}chunks.push(value)}let bytes=new Uint8Array(n),offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength}let d;try{d=JSON.parse(new TextDecoder().decode(bytes))}catch{deny('잘못된 JSON')}if(!d||typeof d!=='object'||Array.isArray(d))deny('잘못된 요청');return d}
 function stub(env,binding,id){return env[binding].get(env[binding].idFromName(id))}
 const internal=(s,op,d)=>s.fetch('https://internal.invalid/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});
+// Short codes can collide; the Durable Object answers 409 when a code is already in use.
+async function claim(env,binding,build){for(let i=0;i<6;i++){const code=inviteCode(),res=await internal(stub(env,binding,code),'_create',await build(code));if(res.status!==409)return {code,res}}deny('회의 코드를 발급하지 못했습니다. 다시 시도하세요.',503)}
 function checkCreate(env,d){if(!env.SFU_APP_ID||!env.SFU_APP_SECRET)deny("SFU 서버 비밀키 설정 필요",503);if(!env.KLIVE_CREATE_CODE||env.KLIVE_CREATE_CODE.length<16)deny('관리자가 회의 생성 코드를 설정해야 합니다.',503);let got=typeof d.createCode==='string'?d.createCode:'',expected=env.KLIVE_CREATE_CODE;let v=got.length^expected.length;for(let i=0;i<expected.length;i++)v|=(got.charCodeAt(i)||0)^expected.charCodeAt(i);if(v!==0)deny('회의 생성 코드 확인 필요',403)}
 function sameOrigin(req){let o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)deny('다른 출처 요청 거부',403)}
 const OPS=new Set(['join','poll','collab_poll','leave','allow','allow_many','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
 export default{async fetch(req,env){try{
- const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.3.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
- if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=u.searchParams.get('room');if(!validId(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
+ const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.5.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
+ if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=normalizeCode(u.searchParams.get('room'));if(!validCode(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
  if(!route.startsWith('/api/'))deny('지원하지 않는 요청',404)
  if(req.method!=='POST')deny('POST 요청 필요',405);sameOrigin(req);const d=await jsonBody(req),op=route.slice(5);
- if(['create','plan_create','join','plan_open'].includes(op)){const ip=req.headers.get('CF-Connecting-IP')||'unknown';const id=await hash(ip);const r=await internal(stub(env,'GATE',id),'limit',{create:op!=='join'});if(!r.ok)deny('요청 한도 초과. 잠시 후 다시 시도하세요.',429);}
- if(op==='create'){checkCreate(env,d);if(d.pin&&!(typeof d.pin==='string'&&/^\d{6,12}$/.test(d.pin)))deny('회의 비밀번호는 숫자 6~12자리');const room=random();const pinHash=d.pin?await pinDigest(room,d.pin):null;return internal(stub(env,'ROOMS',room),'_create',{room,name:d.name,title:d.title,media:d.media,pinHash})}
- if(op==='plan_create'){checkCreate(env,d);const plan=random();return internal(stub(env,'PLANS',plan),'_create',{plan,kind:d.kind,title:d.title,starts:d.starts})}
- if(['plan_info','plan_open','plan_update','plan_delete'].includes(op)){if(!validId(d.plan))deny('잘못된 예약 코드');return internal(stub(env,'PLANS',d.plan),op,d)}
+ if(['create','plan_create','join','plan_open','plan_info'].includes(op)){const ip=req.headers.get('CF-Connecting-IP')||'unknown';const id=await hash(ip);const r=await internal(stub(env,'GATE',id),'limit',{kind:op==='join'?'join':op==='plan_info'?'info':'create'});if(!r.ok)deny('요청 한도 초과. 잠시 후 다시 시도하세요.',429);}
+ if(op==='create'){checkCreate(env,d);if(d.pin&&!(typeof d.pin==='string'&&/^\d{6,12}$/.test(d.pin)))deny('회의 비밀번호는 숫자 6~12자리');return (await claim(env,'ROOMS',async room=>({room,name:d.name,title:d.title,media:d.media,pinHash:d.pin?await pinDigest(room,d.pin):null}))).res}
+ if(op==='plan_create'){checkCreate(env,d);return (await claim(env,'PLANS',plan=>({plan,kind:d.kind,title:d.title,starts:d.starts}))).res}
+ if(['plan_info','plan_open','plan_update','plan_delete'].includes(op)){d.plan=normalizeCode(d.plan);if(!validCode(d.plan))deny('잘못된 예약 코드');return internal(stub(env,'PLANS',d.plan),op,d)}
  if(!OPS.has(op))deny('지원하지 않는 요청',404);
- let room=op==='media_resume'?String(d.ticket||'').split('.')[0]:d.room;if(!validId(room))deny('잘못된 방 코드');
+ const room=normalizeCode(op==='media_resume'?String(d.ticket||'').split('.')[0]:d.room);if(!validCode(room))deny('회의 코드 8자리를 확인하세요.');
  return internal(stub(env,'ROOMS',room),op,d)
  }catch(e){return error(e)}}};
 export class Room {
@@ -70,13 +72,13 @@ export class Plan{
  if(!validId(d.manage)||await hash(d.manage)!==p.digest)deny('예약 관리 권한 필요',403);
  if(op==='plan_delete'){if(live)deny('회의를 먼저 종료하세요',409);await this.ctx.storage.deleteAll();return response({ok:true})}
  if(op==='plan_update'){if(typeof d.title!=='string'||!d.title.trim()||d.title.length>60)deny('제목 확인');p.title=d.title.trim();await this.ctx.storage.put('plan',p);return response({...info,title:p.title})}
- if(op==='plan_open'){if(live)deny('회의 진행 중',409);if(p.kind==='scheduled'&&(now<p.starts-900||now>p.starts+3600))deny('예약 시작 15분 전~1시간 후 개설 가능',409);let room=random();const r=await internal(stub(this.env,'ROOMS',room),'_create',{room,title:p.title,name:d.name});if(r.ok){p.room=room;await this.ctx.storage.put('plan',p)}return r}
+ if(op==='plan_open'){if(live)deny('회의 진행 중',409);if(p.kind==='scheduled'&&(now<p.starts-900||now>p.starts+3600))deny('예약 시작 15분 전~1시간 후 개설 가능',409);const {code:room,res:r}=await claim(this.env,'ROOMS',room=>({room,title:p.title,name:d.name}));if(r.ok){p.room=room;await this.ctx.storage.put('plan',p)}return r}
  deny('지원되지 않는 예약 기능',404)
  }catch(e){return error(e)}}
 }
 
 export class Gate {
  constructor(ctx){this.ctx=ctx;this.chain=Promise.resolve()}
- fetch(req){const next=this.chain.then(async()=>{const d=await req.json(),now=Date.now();let v=await this.ctx.storage.get('rate')||{start:now,create:0,join:0};if(now-v.start>=60000)v={start:now,create:0,join:0};const key=d.create?'create':'join',limit=d.create?8:60;if(v[key]>=limit)return response({error:'rate limit'},429);v[key]++;await this.ctx.storage.put('rate',v);await this.ctx.storage.setAlarm(v.start+60000);return response({ok:true})});this.chain=next.catch(()=>{});return next}
+ fetch(req){const next=this.chain.then(async()=>{const d=await req.json(),now=Date.now();let v=await this.ctx.storage.get('rate')||{start:now,create:0,join:0};if(now-v.start>=60000)v={start:now,create:0,join:0};const key=['join','info'].includes(d.kind)?d.kind:'create',limit=key==='create'?8:60;v[key]??=0;if(v[key]>=limit)return response({error:'rate limit'},429);v[key]++;await this.ctx.storage.put('rate',v);await this.ctx.storage.setAlarm(v.start+60000);return response({ok:true})});this.chain=next.catch(()=>{});return next}
  async alarm(){const next=this.chain.then(async()=>{const v=await this.ctx.storage.get('rate');if(v&&Date.now()>=v.start+60000)await this.ctx.storage.deleteAll()});this.chain=next.catch(()=>{});return next}
 }

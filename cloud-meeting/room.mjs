@@ -1,11 +1,17 @@
 // Room + SFU authorization. No provider secrets or SDP persisted.
-export const LIMIT=20, VIDEO_LIMIT=8, TIMEOUT=90000, LEASE=18000;
+export const LIMIT=20, VIDEO_LIMIT=8, TIMEOUT=90000, HOST_TIMEOUT=300000, LEASE=18000;
 export class ApiError extends Error{constructor(message,status=400){super(message);this.status=status}}
 const fail=(m,s)=>{throw new ApiError(m,s)};
 export const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
 const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let v=0;for(let i=0;i<a.length;i++)v|=a.charCodeAt(i)^b.charCodeAt(i);return v===0};
 const short=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 export const validId=v=>typeof v==='string'&&/^[a-f0-9]{48}$/.test(v);
+// Invitation codes: 8 characters without look-alikes (0/O, 1/I/L). 31^8 is about 8.5e11.
+const CODE='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export function inviteCode(){let s='';while(s.length<8)for(const b of crypto.getRandomValues(new Uint8Array(12)))if(b<248&&s.length<8)s+=CODE[b%31];return s}
+// Older 48-character room and plan links stay valid.
+export const validCode=v=>typeof v==='string'&&(/^[2-9A-HJKMNP-Z]{8}$/.test(v)||validId(v));
+export function normalizeCode(v){if(typeof v!=='string'||v.length>64)return '';const s=v.replace(/[\s-]/g,'');return s.length===8?s.toUpperCase():s}
 const validSession=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(v);
 const validMid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(v);
 const coord=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
@@ -27,7 +33,7 @@ async function forceClose(provider,s){if(!s?.tracks?.length)return;let r;try{r=c
 function revoke(r,p){for(const key of ['pub','sub','view']){if(p[key]?.tracks?.length)r.cleanup.push(p[key]);p[key]=null}p.media=false;p.sharing=false;p.camera=false;p.mic=false;p.ticket=null;if(r.collab?.leader===p.id)r.collab=null}
 function remove(r,p){revoke(r,p);delete r.people[p.id]}
 export async function drainCleanup(r,provider){const keep=[];for(let i=0;i<r.cleanup.length;i+=4){const batch=r.cleanup.slice(i,i+4);const result=await Promise.allSettled(batch.map(s=>forceClose(provider,s)));for(let j=0;j<batch.length;j++)if(result[j].status==='rejected')keep.push(batch[j])}r.cleanup=keep}
-export async function expire(r,now,provider,cleanup=true){if(!r)return false;const before=Object.keys(r.people).length,hadCollab=!!r.collab;const host=r.people[r.host];if(!host||now-host.last>TIMEOUT){for(const p of Object.values(r.people))remove(r,p);r.closed=true}else for(const p of Object.values(r.people))if(now-p.last>TIMEOUT)remove(r,p);if(r.collab&&(!r.people[r.collab.leader]||now-r.collab.last>LEASE))r.collab=null;if(cleanup)await drainCleanup(r,provider);return before!==Object.keys(r.people).length||hadCollab!==!!r.collab}
+export async function expire(r,now,provider,cleanup=true){if(!r)return false;const before=Object.keys(r.people).length,hadCollab=!!r.collab;const host=r.people[r.host];if(!host||now-host.last>HOST_TIMEOUT){for(const p of Object.values(r.people))remove(r,p);r.closed=true}else for(const p of Object.values(r.people))if(now-p.last>TIMEOUT)remove(r,p);if(r.collab&&(!r.people[r.collab.leader]||now-r.collab.last>LEASE))r.collab=null;if(cleanup)await drainCleanup(r,provider);return before!==Object.keys(r.people).length||hadCollab!==!!r.collab}
 export function createRoom(d,room,now){const p=participant(d.name,true,now,d.media!==false);return {rid:room,host:p.id,title:short(d.title,60)||'Koring 회의',locked:false,people:{[p.id]:p},collab:null,rev:0,closed:false,cleanup:[],groups:[],assignments:{},breakouts:false,generation:0,policy:{chat:true,share:true},boards:{}}}
 export async function pinDigest(room,pin){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(room+':'+pin))),b=>b.toString(16).padStart(2,'0')).join('')}
 function joinResult(r,p,attached=false){return {limit:LIMIT,pinRequired:!!r.pinHash,room:r.rid,id:p.id,token:p.token,host:p.id===r.host,title:r.title,iceServers,attached,name:p.name}}
