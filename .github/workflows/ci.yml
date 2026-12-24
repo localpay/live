@@ -27,6 +27,7 @@ jobs:
           LIVEKIT_BIN=/tmp/livekit-bin/livekit-server node scripts/test-meeting-browser.cjs
       - run: npm run build:preview && npm run build:pages
       - run: node scripts/test-cloud-meeting-browser.mjs
+      - run: node scripts/test-cloud-meeting-media.mjs
       - run: node tests/cloud-meeting-workspace-smoke.mjs
       - run: docker compose config --quiet
         env:

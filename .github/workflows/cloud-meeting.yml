@@ -26,9 +26,11 @@ jobs:
           SFU_APP_ID: ${{ secrets.SFU_APP_ID }}
           SFU_APP_SECRET: ${{ secrets.SFU_APP_SECRET }}
           KLIVE_CREATE_CODE: ${{ secrets.KLIVE_CREATE_CODE }}
+          TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
+          TURN_KEY_API_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           node -e 'for(const k of ["CLOUDFLARE_API_TOKEN","CLOUDFLARE_ACCOUNT_ID","SFU_APP_ID","SFU_APP_SECRET","KLIVE_CREATE_CODE"])if(!process.env[k]){console.error(k+" missing");process.exit(1)};if(!/^[A-Za-z0-9_-]{1,160}$/.test(process.env.SFU_APP_ID)||process.env.KLIVE_CREATE_CODE.length<16){console.error("SFU app ID or room creation code format error");process.exit(1)}'
           npx --yes wrangler@4 deploy --config cloud-meeting/wrangler.toml
-          node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(["SFU_APP_ID","SFU_APP_SECRET","KLIVE_CREATE_CODE"].map(k=>[k,process.env[k]]))))' | npx --yes wrangler@4 secret bulk --config cloud-meeting/wrangler.toml
+          node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(["SFU_APP_ID","SFU_APP_SECRET","KLIVE_CREATE_CODE","TURN_KEY_ID","TURN_KEY_API_TOKEN"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]))))' | npx --yes wrangler@4 secret bulk --config cloud-meeting/wrangler.toml
