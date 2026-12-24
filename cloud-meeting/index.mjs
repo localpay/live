@@ -13,7 +13,7 @@ function checkCreate(env,d){if(!env.SFU_APP_ID||!env.SFU_APP_SECRET)deny("SFU �
 function sameOrigin(req){let o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)deny('다른 출처 요청 거부',403)}
 const OPS=new Set(['join','poll','collab_poll','leave','allow','allow_many','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
 export default{async fetch(req,env){try{
- const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.5.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
+ const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.6.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),turn:Boolean(env.TURN_KEY_ID&&env.TURN_KEY_API_TOKEN),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
  if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=normalizeCode(u.searchParams.get('room'));if(!validCode(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
  if(!route.startsWith('/api/'))deny('지원하지 않는 요청',404)
  if(req.method!=='POST')deny('POST 요청 필요',405);sameOrigin(req);const d=await jsonBody(req),op=route.slice(5);
@@ -38,6 +38,16 @@ export class Room {
   try{const res=await fetch(API+this.env.SFU_APP_ID+path,{method,headers:{authorization:'Bearer '+this.env.SFU_APP_SECRET,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:ac.signal});if(res.status===410&&(method==='GET'||path.endsWith('/tracks/close')))return {gone:true};let data;try{data=await res.json()}catch{deny('SFU 응답 형식 오류',502)}if(!res.ok||data.errorCode||data.errorDescription)deny('SFU API 처리 실패 ('+res.status+')',502);return data}finally{clearTimeout(timer)}
  }
  providerCall=(...args)=>this.provider(...args);
+ // Optional TURN relay for networks that block UDP. Short-lived credentials, given only to approved members (sfu_new).
+ async relay(){
+  const {TURN_KEY_ID:id,TURN_KEY_API_TOKEN:token}=this.env;if(!id||!token||!/^[A-Za-z0-9_-]{1,160}$/.test(id))return null;
+  if(this.turn&&Date.now()-this.turn.at<3600000)return this.turn.servers;
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),4000);
+  try{const res=await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/'+id+'/credentials/generate-ice-servers',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:'{"ttl":86400}',signal:ac.signal});if(!res.ok)throw Error();const data=await res.json();
+   // Browsers block port 53 and would delay gathering.
+   const servers=[data.iceServers].flat().filter(Boolean).map(s=>({...s,urls:[s.urls].flat().filter(u=>typeof u==='string'&&!/:53(\?|$)/.test(u))})).filter(s=>s.urls.length);if(!servers.length)throw Error();this.turn={at:Date.now(),servers};return servers
+  }catch{return this.turn?.servers||null}finally{clearTimeout(timer)}
+ }
  async schedule(){if(!this.state)return;if(this.state.closed&&!this.state.cleanup.length){for(const ws of this.ctx.getWebSockets())try{ws.close(1000,"room closed")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm();this.state=null;this.nextAlarm=0;return}if(!this.nextAlarm){this.nextAlarm=Date.now()+15000;await this.ctx.storage.setAlarm(this.nextAlarm)}}
  notify(){if(!this.state)return;for(const ws of this.ctx.getWebSockets()){try{const a=ws.deserializeAttachment();if(a?.id&&!this.state.people[a.id]){ws.close(1008,'membership ended');continue}if(a?.id)ws.send(JSON.stringify({type:'changed'}))}catch{}}}
  async fetch(req){return this.run(async()=>{try{
@@ -45,7 +55,7 @@ export class Room {
   if(op==='ws'){if(!this.state||this.state.closed)deny('회의 없음',404);if(this.ctx.getWebSockets().length>=64)deny('알림 연결 한도',429);const pair=new WebSocketPair(),client=pair[0],server=pair[1];this.ctx.acceptWebSocket(server);server.serializeAttachment({id:null,at:Date.now()});return new Response(null,{status:101,webSocket:client})}
   let d=await req.json();if(op==='_create'){if(this.state)deny('이미 존재하는 회의',409);this.state=createRoom(d,d.room,Date.now());this.state.pinHash=d.pinHash||null;const result=await handle(this.state,'create_result',d,this.providerCall);await this.save();await this.schedule();return response(result)}
   if(!this.state)deny('회의실 없음',404);const expired=await expire(this.state,Date.now(),this.providerCall,false);let result;
-  try{result=await handle(this.state,op,d,this.providerCall)}finally{
+  try{result=await handle(this.state,op,d,this.providerCall);if(op==='sfu_new'){const iceServers=await this.relay();if(iceServers)result={...result,iceServers}}}finally{
    const polling=['poll','collab_poll','plan_live'].includes(op);
    if(!polling||expired||result?.messages?.length||Date.now()-this.lastSaved>=10000)await this.save();
    await this.schedule();
