@@ -16,10 +16,12 @@ window.KLiveEffects=(()=>{
  async function create(track,settings,{width=640,height=360,onError=()=>{},valid=()=>true}={}){
   const config=normalize(settings),mode=config.background;let chosenFilter=config.filter;
   if(!active(config))return {stream:new MediaStream([track]),stop(){}};
-  const canvas=document.createElement('canvas');canvas.width=Math.min(width,960);canvas.height=Math.round(canvas.width*height/width);
+  const canvas=document.createElement('canvas');let w=0,h=0;
   const ctx=canvas.getContext('2d');if(!ctx||!canvas.captureStream)throw Error('이 브라우저는 영상 효과 송출을 지원하지 않습니다.');
   if(chosenFilter!=='none'&&!('filter' in ctx))throw Error('이 브라우저는 화면 필터를 지원하지 않습니다.');
-  const w=canvas.width,h=canvas.height,v=document.createElement('video');v.className='effect-source';v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=new MediaStream([track]);document.body.append(v);
+  const v=document.createElement('video');v.className='effect-source';v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=new MediaStream([track]);document.body.append(v);
+  // Follow the camera's own shape: phones deliver portrait frames and may rotate during the call.
+  const fit=()=>{const vw=v.videoWidth||width,vh=v.videoHeight||height,scale=Math.min(1,Math.min(width,960)/Math.max(vw,vh)),nw=Math.round(vw*scale/2)*2,nh=Math.round(vh*scale/2)*2;if(nw!==w||nh!==h){canvas.width=w=nw;canvas.height=h=nh}};fit();
   let model,stream,timer,stopped=false,produced=false,inFlight=null;
   const stop=()=>{if(stopped)return;stopped=true;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());v.pause();v.srcObject=null;v.remove();if(model){Promise.resolve(inFlight).catch(()=>{}).then(()=>model.close()).catch(()=>{})}};
   const check=()=>{if(stopped||!valid()||track.readyState!=='live')throw Error('영상 효과 취소')};
@@ -31,10 +33,10 @@ window.KLiveEffects=(()=>{
     if(mode==='bg:blur'&&!('filter' in ctx))throw Error('이 브라우저는 배경 흐림을 지원하지 않습니다.');let bg=mode==='bg:blur'?null:mode==='bg:custom'?custom:await image(base+mode.slice(3)+'.webp');if(mode==='bg:custom'&&!bg)throw Error('사용자 배경을 선택하세요.');
     model=new window.SelfieSegmentation({locateFile:n=>'/vendor/seg/'+n});model.setOptions({modelSelection:1,selfieMode:false});
     model.onResults(({image:im,segmentationMask:mask})=>{if(stopped||!valid()||!mask||!im)return;ctx.clearRect(0,0,w,h);ctx.globalCompositeOperation='source-over';ctx.filter='none';ctx.drawImage(mask,0,0,w,h);ctx.globalCompositeOperation='source-in';ctx.filter=filterCSS(chosenFilter);ctx.drawImage(im,0,0,w,h);ctx.filter='none';ctx.globalCompositeOperation='destination-over';if(bg)cover(ctx,bg,w,h);else{ctx.filter='blur(18px)';ctx.drawImage(im,-20,-20,w+40,h+40);ctx.filter='none'}ctx.globalCompositeOperation='source-over';produced=true});
-    frame=async()=>{check();produced=false;inFlight=model.send({image:v});await timeout(inFlight,25000,'인물 분리 처리 시간 초과');if(!produced)throw Error('인물 분리 결과가 없습니다.')};
+    frame=async()=>{check();fit();produced=false;inFlight=model.send({image:v});await timeout(inFlight,25000,'인물 분리 처리 시간 초과');if(!produced)throw Error('인물 분리 결과가 없습니다.')};
    }else{
     if(!('filter' in ctx))throw Error('이 브라우저는 화면 필터를 지원하지 않습니다.');
-    frame=async()=>{check();ctx.filter=filterCSS(chosenFilter);ctx.drawImage(v,0,0,w,h)};
+    frame=async()=>{check();fit();ctx.filter=filterCSS(chosenFilter);ctx.drawImage(v,0,0,w,h)};
    }
    await frame();check();stream=canvas.captureStream(isBackground(mode)?12:20);
    async function tick(){if(stopped)return;try{await frame();timer=setTimeout(tick,isBackground(mode)?65:45)}catch(e){const report=valid()&&!stopped;stop();if(report)onError(e)}}

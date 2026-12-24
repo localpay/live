@@ -5,7 +5,13 @@
 const MAX_AUDIO=19,MAX_VIDEO=8;
 const key=t=>t.sessionId+':'+t.trackName;
 function waitState(pc,kind,ok,fail,timeout){return new Promise((resolve,reject)=>{const prop=kind==='icegatheringstatechange'?'iceGatheringState':'connectionState';let timer;function finish(err){clearTimeout(timer);pc.removeEventListener(kind,check);err?reject(err):resolve()}function check(){if(ok.includes(pc[prop]))finish();else if(fail.includes(pc[prop]))finish(Error('WebRTC 상태: '+pc[prop]))}timer=setTimeout(()=>finish(Error('WebRTC 연결 시간 초과: '+pc[prop])),timeout);pc.addEventListener(kind,check);check()})}
-const gathered=pc=>waitState(pc,'icegatheringstatechange',['complete'],[],10000);
+// Bounded candidate gathering. Phones on some carrier/VPN networks never report "complete"; the SFU has a public
+// address, so the candidates found so far (or none) are enough to start connectivity checks.
+function gathered(pc,limit=2500){return new Promise(resolve=>{if(pc.iceGatheringState==='complete'||pc.connectionState==='connected')return resolve();let timer=setTimeout(done,limit),soon=false;
+ function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',state);pc.removeEventListener('icecandidate',found);resolve()}
+ function state(){if(pc.iceGatheringState==='complete')done()}
+ function found(e){if(!soon&&/ typ (srflx|relay)/.test(e.candidate?.candidate||'')){soon=true;clearTimeout(timer);timer=setTimeout(done,250)}}
+ pc.addEventListener('icegatheringstatechange',state);pc.addEventListener('icecandidate',found)})}
 const connected=pc=>waitState(pc,'connectionstatechange',['connected'],['failed','closed'],18000);
 const desc=pc=>({type:pc.localDescription.type,sdp:pc.localDescription.sdp});
 function selectMedia(people,self,{videoIds,highIds=[],maxVideo=MAX_VIDEO}={}){
@@ -18,13 +24,16 @@ function selectMedia(people,self,{videoIds,highIds=[],maxVideo=MAX_VIDEO}={}){
 const signature=(tracks)=>tracks.map(t=>key(t)+':'+(t.rid||'')).sort().join('|');
 class KoringSFUMedia{
  constructor({api,iceServers,render,remove,error,status,onCapacity=()=>{}}){Object.assign(this,{api,iceServers,render,remove,error,status,onCapacity});this.pub=null;this.sub=null;this.view=null;this.pubQueue=Promise.resolve();this.subQueue=Promise.resolve();this.viewQueue=Promise.resolve();this.closed=false;this.streams=new Map();this.desired={mic:null,camera:null};this.rx={sub:{want:'',signature:'',busy:false,at:0,failures:0},view:{want:'',signature:'',busy:false,at:0,failures:0}};this.pubBusy=false;this.pubFailures=0;this.pubAt=0;this.lastBitrate=0;this.quality=1;this.lastQuality=0;this.badSamples=0;this.goodSamples=0;this.receiveCap=8;this.receiveStats=new Map();this.receiveBad=0;this.receiveGood=0;this.receiveAt=0;this.receiveChanged=0}
- async newLink(role){const d=await this.api('sfu_new',{role});if(this.closed)throw Error('회의 종료');const pc=new RTCPeerConnection({iceServers:this.iceServers,iceTransportPolicy:'all'});return {id:d.sessionId,pc,trans:new Map(),tracks:new Map(),byMid:new Map(),streams:this.streams,disconnectedAt:0,addedTotal:0}}
+ async newLink(role){const d=await this.api('sfu_new',{role});if(this.closed)throw Error('회의 종료');const pc=new RTCPeerConnection({iceServers:d.iceServers||this.iceServers,iceTransportPolicy:'all',bundlePolicy:'max-bundle'});return {id:d.sessionId,pc,trans:new Map(),tracks:new Map(),byMid:new Map(),streams:this.streams,disconnectedAt:0,addedTotal:0}}
  async call(op,role,link,extra={}){if(this.closed)throw Error('회의 종료');return this.api(op,{role,sessionId:link.id,...extra})}
  async reset(role,link){if(!link)return;link.pc.close();try{if(!this.closed)await this.api('sfu_reset',{role,sessionId:link.id})}catch{}}
  broken(link){if(!link)return false;const state=link.pc.connectionState;if(['failed','closed'].includes(state))return true;if(state==='disconnected'){link.disconnectedAt||=Date.now();return Date.now()-link.disconnectedAt>8000}link.disconnectedAt=0;return false}
+ // One failed attempt is retried silently; the user hears about it only when it persists.
+ problem(e){const n=Math.max(this.pubFailures,this.rx.sub.failures,this.rx.view.failures);this.status('영상·음성 재연결 중');if(n>=2){this.reported=true;this.error('영상·음성 연결이 지연되어 자동으로 다시 연결하고 있습니다. Wi-Fi와 모바일 데이터를 바꿔 보세요. ('+(e?.message||e)+')')}}
+ settled(){if(this.reported&&!this.pubFailures&&!this.rx.sub.failures&&!this.rx.view.failures){this.reported=false;this.error('')}}
  backoff(n){return Math.min(20000,1000*2**Math.min(4,n))+Math.floor(Math.random()*800)}
  local(audio,video){this.desired={mic:audio||null,camera:video||null};this.pubAt=0;return this.pubBusy?this.pubQueue.then(()=>this.flushLocal()):this.flushLocal()}
- flushLocal(){if(this.closed||this.pubBusy)return this.pubQueue;this.pubBusy=true;const next=this.pubQueue.catch(()=>{}).then(()=>this.reconcileLocal());this.pubQueue=next.then(()=>{this.pubFailures=0},e=>{this.pubAt=Date.now()+this.backoff(++this.pubFailures);if(!this.closed)this.error(e)}).finally(()=>{this.pubBusy=false});return next}
+ flushLocal(){if(this.closed||this.pubBusy)return this.pubQueue;this.pubBusy=true;const next=this.pubQueue.catch(()=>{}).then(()=>this.reconcileLocal());this.pubQueue=next.then(()=>{this.pubFailures=0;this.settled()},e=>{this.pubAt=Date.now()+this.backoff(++this.pubFailures);if(!this.closed)this.problem(e)}).finally(()=>{this.pubBusy=false});return next}
  async reconcileLocal(){if(this.closed)return;if(this.broken(this.pub)){const old=this.pub;this.pub=null;await this.reset('pub',old)}const desired={...this.desired};if(!this.pub&&!desired.mic&&!desired.camera)return;
   try{
    if(!this.pub)this.pub=await this.newLink('pub');const p=this.pub,added=[];
@@ -36,7 +45,7 @@ class KoringSFUMedia{
    if(!added.length)return;
    await p.pc.setLocalDescription(await p.pc.createOffer());await gathered(p.pc);
    const tracks=added.map(x=>({mid:x.trans.mid,trackName:x.name}));const v=await this.call('sfu_publish','pub',p,{sessionDescription:desc(p.pc),tracks});
-   await p.pc.setRemoteDescription(v.sessionDescription);await connected(p.pc);const layers=p.trans.get('camera')?.sender.getParameters?.().encodings?.map(x=>x.rid).filter(Boolean);await this.call('sfu_ready','pub',p,layers?{layers}:{});this.status('SFU 발행 연결');
+   await p.pc.setRemoteDescription(v.sessionDescription);await connected(p.pc);const layers=p.trans.get('camera')?.sender.getParameters?.().encodings?.map(x=>x.rid).filter(Boolean);await this.call('sfu_ready','pub',p,layers?{layers}:{});this.status('내 영상·음성 연결됨');
   }catch(e){const p=this.pub;this.pub=null;await this.reset('pub',p);throw e}
  }
  roster(people,self,options){if(this.closed)return;const selected=selectMedia(people,self,options);
@@ -47,7 +56,7 @@ class KoringSFUMedia{
  queueReceive(role,tracks){const r=this.rx[role],sig=signature(tracks);if(r.want!==sig){r.want=sig;r.changed=Date.now()}const p=this[role];if(this.broken(p)){r.signature='!broken';r.at=Math.min(r.at,Date.now())}if(r.busy||r.signature===sig||Date.now()<r.at)return;
   // Coalesce gallery changes and spread negotiation bursts across devices.
   r.busy=true;const prop=role==='sub'?'subQueue':'viewQueue';
-  this[prop]=this[prop].catch(()=>{}).then(()=>this.reconcileReceive(role,tracks,sig)).then(()=>{r.failures=0;r.at=Date.now()+700},e=>{r.at=Date.now()+this.backoff(++r.failures);if(!this.closed)this.error(e)}).finally(()=>{r.busy=false});
+  this[prop]=this[prop].catch(()=>{}).then(()=>this.reconcileReceive(role,tracks,sig)).then(()=>{r.failures=0;r.at=Date.now()+700;this.settled()},e=>{r.at=Date.now()+this.backoff(++r.failures);if(!this.closed)this.problem(e)}).finally(()=>{r.busy=false});
  }
  stream(owner,name){let s=this.streams.get(owner);if(!s){s=new MediaStream();this.streams.set(owner,s);this.render(owner,name,s)}return s}
  attach(p,mid,track){const t=p.byMid.get(mid);if(!t||!track||this.closed)return;const s=this.stream(t.owner,t.name);if(!s.getTracks().some(x=>x.id===track.id))s.addTrack(track);t.media=track;this.render(t.owner,t.name,s)}
@@ -71,7 +80,7 @@ class KoringSFUMedia{
    }
    const layers=desired.filter(t=>t.rid&&p.tracks.has(key(t))&&p.tracks.get(key(t)).rid!==t.rid);
    if(layers.length){try{await this.call('sfu_layer',role,p,{tracks:layers.map(t=>({mid:p.tracks.get(key(t)).mid,rid:t.rid}))});for(const t of layers)p.tracks.get(key(t)).rid=t.rid}catch{this.status('영상 화질 전환 지연 · 기존 영상 유지')}}
-   r.signature=sig;this.status(role==='sub'?'SFU 음성 연결':'SFU 영상 연결');
+   r.signature=sig;this.status(role==='sub'?'음성 연결됨':'영상 연결됨');
   }catch(e){await this.dropReceive(role);throw e}
  }
  async sampleReceive(){if(this.closed||Date.now()-this.receiveAt<4000)return;this.receiveAt=Date.now();const links=[this.sub,this.view].filter(Boolean);if(!links.length)return;
@@ -86,5 +95,5 @@ class KoringSFUMedia{
  }
  close(){this.closed=true;for(const p of [this.pub,this.sub,this.view])p?.pc.close();this.pub=this.sub=this.view=null;this.streams.clear()}
 }
-root.KLiveSelectMedia=selectMedia;root.KoringSFUMedia=KoringSFUMedia;if(typeof module!=='undefined')module.exports={KoringSFUMedia,waitState,selectMedia};
+root.KLiveSelectMedia=selectMedia;root.KoringSFUMedia=KoringSFUMedia;KoringSFUMedia.gathered=gathered;if(typeof module!=='undefined')module.exports={KoringSFUMedia,waitState,gathered,selectMedia};
 })(typeof window!=='undefined'?window:globalThis);
