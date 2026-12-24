@@ -2,7 +2,7 @@
 (()=>{
 const $=id=>document.getElementById(id),show=(id,v=true)=>{$(id).hidden=!v},txt=(id,v)=>{$(id).textContent=v};
 let sfuRoom=null,sfuConfig={},page=0,wsRoom=null,wsMember=null,wsHost=false,wsTimer=null,wsEpoch=0,wsData=null,sttTimer=null,sttRecorder=null,sttGeneration=0,sttBusy=false;
-let audioConnected=false,audioBusy=false,disconnecting=false,hostMuted=false,audioEpoch=0,lastAudioAction=0,halfDuplex=false,guardLatched=false,testTrack=null,testCamera=null,testTimer=null,testGeneration=0,pinId=null,focusLayout=false,lastQuality=0;
+let audioConnected=false,audioBusy=false,forcedMicStopping=false,disconnecting=false,hostMuted=false,audioEpoch=0,lastAudioAction=0,halfDuplex=false,guardLatched=false,testTrack=null,testCamera=null,testTimer=null,testGeneration=0,pinId=null,focusLayout=false,lastQuality=0;
 let waitingKey=null,waitingIds=new Set(),admissionTimer=null;
 let enabled=false,room=null,member=null,epoch=0,timer=null,admitted=false,cursor=0,ice=[],localAudio=null,localVideo=null,screenTrack=null,hand=false,sound=false,failures=0,devicesBusy=false,joining=false,peers=new Map(),tiles=new Map(),chatLast=0;
 const studio=window.KomscoStudio, fx=new studio.CameraFX();let rawCamera=null,facing='user',effects={mode:'off',light:100},quality=new studio.Quality(),qualityMode='auto',speaker=new studio.Speaker(),speakerId=null,autoSpeaker=true,lastRoster=[],localLevel=0,diagPeak=0,diagSettings=null,diagnosing=false,qualityBusy=false;
@@ -22,8 +22,8 @@ function localStream(){return new MediaStream([screenTrack||localVideo].filter(B
 function tile(id,name,own=false){let t=tiles.get(id);if(t)return t;const box=el('div',undefined,'meet-tile');box.dataset.peer=id;box.dataset.own=String(own);const video=el('video');video.autoplay=true;video.playsInline=true;video.muted=true;const avatar=el('div',name.slice(0,1),'meet-avatar');avatar.dataset.tone=String([...name].reduce((n,c)=>n+c.codePointAt(0),0)%5);const footer=el('div',undefined,'meet-tile-footer'),n=el('b',own?'나':name),state=el('span','연결 대기');footer.append(n,state);const pin=btn('고정',()=>{pinId=pinId===id?null:id;focusLayout=!!pinId;updateLayout()});pin.className='meet-pin';box.append(video,avatar,pin,footer);$('meet-grid').append(box);const reaction=el('span',undefined,'kl-reaction-float');reaction.hidden=true;box.append(reaction);t={box,video,avatar,state,reaction};tiles.set(id,t);return t}
 function syncLocal(){if(!member)return;const t=tile(member,'나',true);t.video.srcObject=localStream();t.video.hidden=!(screenTrack||localVideo);t.avatar.hidden=!!(screenTrack||localVideo);t.box.dataset.mic=String(!!localAudio);t.box.dataset.share=String(!!screenTrack);t.box.dataset.hand=String(hand);t.state.textContent=[localAudio?'마이크 켜짐':'음소거',screenTrack?'화면 공유':localVideo?'카메라 켜짐':'카메라 꺼짐'].join(' · ');t.video.play().catch(()=>{});updateButtons();refreshAudio()}
 async function announce(){if(!room||!admitted)return;try{await act('state',{mic:!!localAudio,cam:!!localVideo,share:!!screenTrack,hand})}catch(e){error(e)}}
-function drop(id){audioRouter.remove(id);const p=peers.get(id);if(p){p.pc.close();peers.delete(id)}tiles.get(id)?.box.remove();tiles.delete(id)}
-function cleanup(){resetEnterprise();stopCameraCapture();quality=new studio.Quality();speaker=new studio.Speaker();speakerId=null;lastRoster=[];localLevel=0;audioEpoch++;audioBusy=false;disconnecting=false;audioConnected=false;hostMuted=false;guardLatched=false;pinId=null;focusLayout=false;stopDeviceTest();audioRouter.close();show('meet-device-panel',false);show('meet-feedback-alert',false);$('meet-audio-group').disabled=false;txt('meet-aec-status','마이크를 켜면 에코 제거 설정을 확인합니다.');txt('meet-net-quality','');closeWorkspace();sfuAttachments.clear();if(sfuRoom){sfuRoom.disconnect().catch(()=>{});sfuRoom=null}page=0;show('meet-pagebar',false);txt('meet-recording-indicator','');clearTimeout(timer);timer=null;for(const p of peers.values())p.pc.close();peers.clear();for(const t of [localAudio,localVideo,screenTrack])if(t)t.stop();localAudio=localVideo=screenTrack=null;tiles.clear();$('meet-grid').replaceChildren();$('meet-chat').replaceChildren();$('meet-participants').replaceChildren();$('meet-waiting').replaceChildren();clearTimeout(admissionTimer);admissionTimer=null;waitingKey=null;waitingIds.clear();show('meet-waiting-box',false);hand=false;sound=false;cursor=0;admitted=false;ice=[];chatLast=0;failures=0;devicesBusy=false;updateButtons();refreshAudio()}
+function drop(id){audioRouter.remove(id);const p=peers.get(id);if(p){p.pc.close();peers.delete(id)}const t=tiles.get(id);if(t){clearReaction(t);t.box.remove()}tiles.delete(id)}
+function cleanup(){resetEnterprise();stopCameraCapture();quality=new studio.Quality();speaker=new studio.Speaker();speakerId=null;lastRoster=[];localLevel=0;audioEpoch++;audioBusy=false;forcedMicStopping=false;disconnecting=false;audioConnected=false;hostMuted=false;guardLatched=false;pinId=null;focusLayout=false;stopDeviceTest();audioRouter.close();show('meet-device-panel',false);show('meet-feedback-alert',false);$('meet-audio-group').disabled=false;txt('meet-aec-status','마이크를 켜면 에코 제거 설정을 확인합니다.');txt('meet-net-quality','');closeWorkspace();sfuAttachments.clear();lastSFUMediaError='';if(sfuRoom){sfuRoom.disconnect().catch(()=>{});sfuRoom=null}page=0;show('meet-pagebar',false);txt('meet-recording-indicator','');clearTimeout(timer);timer=null;for(const p of peers.values())p.pc.close();peers.clear();for(const t of [localAudio,localVideo,screenTrack])if(t)t.stop();localAudio=localVideo=screenTrack=null;for(const t of tiles.values())clearReaction(t);tiles.clear();$('meet-grid').replaceChildren();$('meet-chat').replaceChildren();$('meet-participants').replaceChildren();$('meet-waiting').replaceChildren();clearTimeout(admissionTimer);admissionTimer=null;waitingKey=null;waitingIds.clear();show('meet-waiting-box',false);hand=false;sound=false;cursor=0;admitted=false;ice=[];chatLast=0;failures=0;devicesBusy=false;updateButtons();refreshAudio()}
 async function leave(notify=true){const old=room,mid=member;epoch++;room=null;member=null;joining=false;cleanup();show('meeting-call',false);show('meeting-home');document.dispatchEvent(new CustomEvent('kl-meeting-state',{detail:{active:false}}));if(old&&mid&&notify)api(path(old.id,'leave'),'POST',{member:mid},true).catch(()=>{});if(old&&enabled&&!document.querySelector('[data-view="meetings"]').hidden)loadRooms().catch(error)}
 async function loadRooms(){
  if(!enabled||room)return;const e=epoch,[list,channels,config,plans]=await Promise.all([api('meetings'),api('channels'),api('meetings/config'),api('meetings/schedule')]);if(e!==epoch||room||!enabled)return;
@@ -98,11 +98,27 @@ async function pollAdmission(e){
  }
  if(e===epoch&&room)admissionTimer=setTimeout(()=>pollAdmission(e),650);
 }
+// Render the server's reaction on the corresponding tile, even if an SFU
+// publication is missing or its attachment failed. Expire locally as a fallback.
+function clearReaction(t){
+ clearTimeout(t.reactionTimer);t.reactionTimer=null;t.reactionKey=null;
+ t.reaction.textContent='';t.reaction.hidden=true;
+}
+function renderReactions(roster){
+ for(const info of roster){
+  const t=tiles.get(info.id);if(!t)continue;
+  const emoji=studio.reactions[info.reaction?.kind];
+  if(!emoji){clearReaction(t);continue}
+  const key=info.reaction.kind+':'+info.reaction.until;
+  if(t.reactionKey===key)continue;
+  clearReaction(t);t.reactionKey=key;t.reaction.textContent=emoji;t.reaction.hidden=false;
+  t.reactionTimer=setTimeout(()=>{if(t.reactionKey===key){t.reaction.hidden=true;t.reaction.textContent='';t.reactionTimer=null}},5000);
+ }
+}
 function renderRoster(d){
- const roster=d.peers;lastRoster=roster;audioRouter.setRoster(roster,member);txt('meet-count',roster.length);show('meet-host-audio',d.room.hostControl);const query=$('meet-roster-search').value.trim().toLowerCase();const area=$('meet-participants');area.replaceChildren();
+ const roster=d.peers;renderReactions(roster);lastRoster=roster;audioRouter.setRoster(roster,member);txt('meet-count',roster.length);show('meet-host-audio',d.room.hostControl);const query=$('meet-roster-search').value.trim().toLowerCase();const area=$('meet-participants');area.replaceChildren();
  for(const info of roster){const matches=!query||info.name.toLowerCase().includes(query);const row=el('div',undefined,'meet-person'),text=el('div');row.dataset.mic=String(info.mic);const avatar=el('span',info.name.slice(0,1),'kl-roster-avatar');avatar.dataset.tone=String([...info.name].reduce((n,c)=>n+c.codePointAt(0),0)%5);row.append(avatar);text.className='kl-roster-info';text.append(el('b',info.name+(info.id===member?' (나)':'')),el('small',[info.host?'주최자':'참가자',info.hostMuted?'진행자 음소거':info.mic?'마이크':info.audioConnected?'음소거':'영상 전용',info.hand?'손들기':'',info.share?'공유 중':''].filter(Boolean).join(' · ')));row.append(text);
   if(d.room.hostControl&&!info.host&&info.id!==member){const actions=el('div',undefined,'meet-person-actions');actions.append(btn(info.hostMuted?'발언 허용':'음소거',()=>manage(info.hostMuted?'allow-mic':'mute',info.id),'secondary'),btn('퇴장',()=>{if(confirm(info.name+' 참가자를 퇴장시키시겠습니까?'))manage('kick',info.id)},'danger'));row.append(actions)}if(matches)area.append(row);
-  const reactionTile=tiles.get(info.id);if(reactionTile){const emoji=studio.reactions[info.reaction?.kind];reactionTile.reaction.textContent=emoji||'';reactionTile.reaction.hidden=!emoji}
   if(info.id!==member){const t=tiles.get(info.id);if(t){t.box.dataset.mic=String(info.mic);t.box.dataset.share=String(info.share);t.box.dataset.hand=String(info.hand);t.state.textContent=[info.mic?'마이크':'음소거',info.share?'화면 공유':info.cam?'카메라':'카메라 꺼짐',info.hand?'손들기':''].filter(Boolean).join(' · ');t.video.hidden=!(info.cam||info.share);t.avatar.hidden=!t.video.hidden}}
  }
  updateSpeaker(roster);updateLayout(roster);updateQuality();
@@ -111,10 +127,10 @@ function renderRoster(d){
 async function poll(e){if(e!==epoch||!room)return;
  try{
   const d=await api(path(room.id,'poll')+'?member='+encodeURIComponent(member)+'&since='+cursor);
-  if(e!==epoch||!room)return;failures=0;room=d.room;const wasMuted=hostMuted;hostMuted=!!d.audio?.hostMuted;if(hostMuted&&!wasMuted){if(localAudio||audioBusy){await stopMic();txt('meet-media-note','진행자가 마이크를 음소거했습니다. 발언 허용 후 직접 켜세요.')}}if(audioConnected&&!d.audio?.connected&&!audioBusy&&Date.now()-lastAudioAction>1600)await disconnectAudio(false);refreshAudio();txt('meet-recording-indicator',d.recording?'녹화/중계 진행 또는 상태 확인 중':'');txt('meet-status',d.admitted?(d.room.locked?'회의 잠금 · ':'')+'회의 진행 중':'주최자 입장 승인 대기');$('meet-status').title='';
+  if(e!==epoch||!room)return;failures=0;room=d.room;const wasMuted=hostMuted;hostMuted=!!d.audio?.hostMuted;if(hostMuted&&!wasMuted){if(localAudio||audioBusy){if(room.mode==='sfu')stopMicFromHost();else await stopMic();txt('meet-media-note','진행자가 마이크를 음소거했습니다. 발언 허용 후 직접 켜세요.')}}if(audioConnected&&!d.audio?.connected&&!audioBusy&&Date.now()-lastAudioAction>1600){if(room.mode==='sfu')disconnectAudio(false).catch(error);else await disconnectAudio(false)}refreshAudio();txt('meet-recording-indicator',d.recording?'녹화/중계 진행 또는 상태 확인 중':'');txt('meet-status',d.admitted?(d.room.locked?'회의 잠금 · ':'')+'회의 진행 중':'주최자 입장 승인 대기');$('meet-status').title='';
   show('meet-lock',d.admitted&&d.room.hostControl);show('meet-end',d.admitted&&d.room.hostControl);txt('meet-lock',d.room.locked?'잠금 해제':'회의 잠금');
-  if(d.admitted){if(!admitted){admitted=true;ice=d.ice;show('meet-wait',false);show('meet-active');syncLocal();if(room.mode==='sfu')await connectSFU(e)}
-   const roster=d.peers;renderEnterprise(d);if(room.mode==='sfu'){renderSFU(roster);renderRoster(d);if(wsRoom===room.id)show('meet-workspace');}else{for(const id of [...peers.keys()])if(!roster.some(x=>x.id===id))drop(id);
+  if(d.admitted){if(!admitted){admitted=true;ice=d.ice;if(room.mode==='sfu')await connectSFU(e);if(e!==epoch||!room)return;show('meet-wait',false);show('meet-active');syncLocal()}
+   const roster=d.peers;if(room.mode==='sfu'){renderSFUControl(d);if(wsRoom===room.id)show('meet-workspace');}else{renderEnterprise(d);for(const id of [...peers.keys()])if(!roster.some(x=>x.id===id))drop(id);
    for(const x of roster){if(x.id===member)continue;const p=peer(x.id,x.name);if(member<x.id&&!p.offerStarted&&!p.pc.remoteDescription)sendOffer(x.id,p)}
    for(const ev of d.events){if(e!==epoch)return;try{await handleEvent(ev,roster)}catch(err){error(err)}cursor=ev.seq}
    if(e!==epoch||!room)return;for(const [id,p] of peers)syncPeerTracks(id,p);renderRoster(d);}
@@ -146,7 +162,7 @@ async function stopShare(){if(screenTrack){screenTrack.stop();screenTrack=null;a
 async function share(){if(!admitted||devicesBusy||(room?.mode==='sfu'&&!sfuRoom))return;devicesBusy=true;const e=epoch;try{if(screenTrack){await stopShare();return}if(!navigator.mediaDevices?.getDisplayMedia)throw Error('이 브라우저는 화면 공유를 지원하지 않습니다.');const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});if(e!==epoch||!room){stream.getTracks().forEach(t=>t.stop());return}screenTrack=stream.getVideoTracks()[0];screenTrack.onended=()=>{if(e===epoch)stopShare().catch(error)};await replace('video',screenTrack);syncLocal();await announce()}catch(err){if(e===epoch)error(err)}finally{if(e===epoch)devicesBusy=false}}
 function refreshAudio(){
  audioRouter.setState({enabled:audioConnected&&sound&&!guardLatched,half:halfDuplex,talking:!!localAudio,volume:Number($('meet-volume').value)/100});
- $('meet-audio-group').disabled=audioConnected||audioBusy||disconnecting;$('meet-mic').disabled=hostMuted&&!localAudio;
+ $('meet-audio-group').disabled=audioConnected||audioBusy||disconnecting;$('meet-mic').disabled=forcedMicStopping||(hostMuted&&!localAudio);
  const badge=$('meet-audio-badge');badge.dataset.state=guardLatched?'protected':audioConnected?'active':'off';
  badge.textContent=guardLatched?'음성 보호 작동':audioConnected?(halfDuplex?'교대 발언':'오디오 연결'):'영상 전용';
  $('meet-mic').setAttribute('aria-label',hostMuted?'진행자 음소거':localAudio?'마이크 끄기':'마이크 켜기');
@@ -154,24 +170,31 @@ function refreshAudio(){
  updateButtons();
 }
 async function ensureAudio(){
- if(!admitted||!room||disconnecting)throw Error('회의 입장 또는 오디오 종료 확인 후 이용하세요.');
+ if(!admitted||!room||disconnecting||forcedMicStopping)throw Error('회의 입장 또는 오디오 종료 확인 후 이용하세요.');
  if(room.mode==='sfu'&&!sfuRoom)throw Error('SFU 연결을 기다려 주세요.');
  if(guardLatched)throw Error('오디오 설정에서 음성 보호를 수동 해제하세요.');
  if(audioConnected)return;const rid=room.id,mid=member,gen=audioEpoch,e=epoch;
  const r=await act('audio',{connected:true,group:$('meet-audio-group').value});if(gen!==audioEpoch||e!==epoch||rid!==room?.id){api(path(rid,'audio'),'POST',{member:mid,connected:false,group:''}).catch(()=>{});throw Error('오디오 연결 취소')}
  audioConnected=r.connected;hostMuted=!!r.hostMuted;lastAudioAction=Date.now();refreshAudio()
 }
+// Stop the physical microphone immediately. The pending SFU unpublication
+// may finish later, but cannot reopen a microphone or block room polling.
+function stopMicFromHost(){
+ if(forcedMicStopping)return;
+ const e=epoch;forcedMicStopping=true;
+ stopMic().catch(err=>{if(e===epoch)error(err)}).finally(()=>{if(e===epoch){forcedMicStopping=false;refreshAudio()}});
+}
 async function stopMic(){
- const old=localAudio;localAudio=null;stopSTT();audioRouter.stopMonitor();if(old){old.enabled=false;old.stop();try{await replace('audio',null)}catch(e){error(e)}}refreshAudio();if(room&&admitted){syncLocal();await announce()}
+ const e=epoch,old=localAudio;localAudio=null;stopSTT();audioRouter.stopMonitor();if(old){old.enabled=false;old.stop();try{await replace('audio',null)}catch(err){if(e===epoch)error(err)}}if(e!==epoch)return;refreshAudio();if(room&&admitted){syncLocal();await announce()}
 }
 async function disconnectAudio(notify=true){
- if(disconnecting)return;disconnecting=true;audioEpoch++;const rid=room?.id,mid=member,was=audioConnected||audioBusy||disconnecting;audioConnected=false;sound=false;audioRouter.setState({enabled:false});audioRouter.stopSpeakerTest();lastAudioAction=Date.now();
+ if(disconnecting)return;disconnecting=true;audioEpoch++;const e=epoch,rid=room?.id,mid=member,was=audioConnected||audioBusy||disconnecting;audioConnected=false;sound=false;audioRouter.setState({enabled:false});audioRouter.stopSpeakerTest();lastAudioAction=Date.now();
  const pending=stopMic();refreshAudio();await pending;if(notify&&was&&rid&&mid)try{await api(path(rid,'audio'),'POST',{member:mid,connected:false,group:$('meet-audio-group').value})}catch(e){error(e)}
- disconnecting=false;refreshAudio();
+ if(e===epoch){disconnecting=false;refreshAudio()}
 }
 function describeAEC(track){const a=track.getSettings();txt('meet-aec-status','에코 제거 '+((a.echoCancellation===true||a.echoCancellation==='all'||a.echoCancellation==='remote-only')?'활성':a.echoCancellation===false?'비활성':'확인 불가')+' · 소음 억제 '+(a.noiseSuppression===true?'활성':'확인 필요')+' · 자동 이득 '+(a.autoGainControl===true?'활성':'확인 필요'));return a}
 async function toggleMic(){
- if(audioBusy||disconnecting||!admitted)return;if(localAudio){audioBusy=true;try{await stopMic()}finally{audioBusy=false;refreshAudio()}return}
+ if(audioBusy||disconnecting||forcedMicStopping||!admitted)return;if(localAudio){audioBusy=true;try{await stopMic()}finally{audioBusy=false;refreshAudio()}return}
  if(hostMuted){error('진행자가 마이크를 음소거했습니다.');return}
  audioBusy=true;const gen=audioEpoch,e=epoch;let stream=null;
  try{stopDeviceTest();audioRouter.stopSpeakerTest();await ensureAudio();if(hostMuted)throw Error('진행자 음소거 상태입니다.');
@@ -310,10 +333,60 @@ async function connectSFU(e){
  try{await lk.connect(cfg.url,cfg.token,{autoSubscribe:true});if(e!==epoch){await lk.disconnect();return}lk.on(LivekitClient.RoomEvent.Disconnected,()=>{if(sfuRoom===lk&&room){error('SFU 연결 종료 · 다시 입장하세요.');leave(true)}})}catch(err){sfuRoom=null;await lk.disconnect().catch(()=>{});throw Object.assign(Error('SFU 접속 실패 · 네트워크 및 서버 확인'),{status:410})}
 }
 let sfuAttachments=new Map();
-function renderSFU(roster){if(!sfuRoom)return;const remote=roster.filter(x=>x.id!==member);page=Math.min(page,Math.max(0,Math.ceil(remote.length/11)-1));const visible=new Set(remote.slice(page*11,page*11+11).map(x=>x.id));show('meet-pagebar',remote.length>11);txt('meet-page-label',(page+1)+' / '+Math.max(1,Math.ceil(remote.length/11)));
- for(const [id,t] of tiles){if(id!==member&&!remote.some(x=>x.id===id)){audioRouter.remove(id);t.box.remove();tiles.delete(id)}}
- for(const x of remote){const t=tile(x.id,x.name),p=sfuRoom.remoteParticipants.get(x.id);t.box.classList.toggle('meet-hidden-video',!visible.has(x.id));if(!p){audioRouter.remove(x.id);continue}if(![...p.trackPublications.values()].some(pub=>pub.kind==='audio'&&pub.track&&pub.source===LivekitClient.Track.Source.Microphone))audioRouter.remove(x.id);for(const pub of p.trackPublications.values()){const k=pub.trackSid;if(pub.kind==='video'){if(pub.isSubscribed!==visible.has(x.id))pub.setSubscribed(visible.has(x.id));if(pub.track&&visible.has(x.id)&&sfuAttachments.get(k)?.track!==pub.track){sfuAttachments.get(k)?.track?.detach(t.video);pub.track.attach(t.video);t.video.muted=true;sfuAttachments.set(k,{track:pub.track,node:t.video})}}else if(pub.kind==='audio'&&pub.track&&pub.source===LivekitClient.Track.Source.Microphone){audioRouter.attach(x.id,pub.track.mediaStreamTrack)}}}
- for(const [k,{node,track}] of sfuAttachments)if(!node.isConnected||![...sfuRoom.remoteParticipants.values()].some(p=>p.trackPublications.has(k))){track.detach(node);if(node.tagName==='AUDIO')node.remove();sfuAttachments.delete(k)}
+function renderSFUTiles(roster){
+ const remote=roster.filter(x=>x.id!==member),ids=new Set(remote.map(x=>x.id));
+ page=Math.min(page,Math.max(0,Math.ceil(remote.length/11)-1));
+ const visible=new Set(remote.slice(page*11,page*11+11).map(x=>x.id));
+ show('meet-pagebar',remote.length>11);txt('meet-page-label',(page+1)+' / '+Math.max(1,Math.ceil(remote.length/11)));
+ for(const [id,t] of tiles)if(id!==member&&!ids.has(id)){clearReaction(t);t.box.remove();tiles.delete(id);try{audioRouter.remove(id)}catch(err){sfuMediaError(err)}}
+ for(const x of remote){const t=tile(x.id,x.name);t.box.classList.toggle('meet-hidden-video',!visible.has(x.id))}
+ return {remote,visible};
+}
+let lastSFUMediaError='';
+function sfuMediaError(err){
+ const msg=err?.message||String(err);
+ if(lastSFUMediaError===msg)return;lastSFUMediaError=msg;
+ console.warn('SFU media reconciliation:',msg);
+ txt('meet-media-note','일부 미디어 동기화 지연 · 회의 제어는 계속 작동합니다.');
+}
+function renderSFUControl(d){
+ const {remote,visible}=renderSFUTiles(d.peers);
+ // All UI updates happen before interacting with LiveKit publications.
+ renderReactions(d.peers);
+ try{renderRoster(d)}catch(err){console.warn('SFU roster UI:',err?.message);error(err)}
+ try{renderEnterprise(d)}catch(err){console.warn('SFU enterprise UI:',err?.message);error(err)}
+ try{renderSFUMedia(remote,visible)}catch(err){sfuMediaError(err)}
+}
+function renderSFUMedia(remote,visible){
+ if(!sfuRoom)return;
+ const participants=sfuRoom.remoteParticipants,liveTracks=new Set();
+ for(const p of participants.values())for(const pub of p.trackPublications.values())liveTracks.add(pub.trackSid);
+ // Detach obsolete tracks before attaching replacements; a failed detach
+ // must not prevent the remaining participants' video/audio from updating.
+ for(const [k,{node,track}] of sfuAttachments){
+  if(!node.isConnected||!liveTracks.has(k)){try{track.detach(node)}catch(err){sfuMediaError(err)}sfuAttachments.delete(k)}
+ }
+ for(const x of remote){
+  const t=tiles.get(x.id),p=participants.get(x.id);if(!t)continue;
+  try{
+   if(!p){audioRouter.remove(x.id);continue}
+   const pubs=[...p.trackPublications.values()];
+   const audio=pubs.find(pub=>pub.kind==='audio'&&pub.track&&pub.source===LivekitClient.Track.Source.Microphone);
+   if(audio)audioRouter.attach(x.id,audio.track.mediaStreamTrack);else audioRouter.remove(x.id);
+   for(const pub of pubs){
+    if(pub.kind!=='video')continue;
+    try{
+     const want=visible.has(x.id),k=pub.trackSid;
+     // isSubscribed denotes received media, not the requested subscription.
+     // Using it here re-issued Subscribe on every poll while SDP was pending.
+     if(pub.isDesired!==want)pub.setSubscribed(want);
+     const prior=sfuAttachments.get(k);
+     if(!want||!pub.track){if(prior){prior.track.detach(prior.node);sfuAttachments.delete(k)}continue}
+     if(prior?.track!==pub.track){if(prior)prior.track.detach(prior.node);pub.track.attach(t.video);t.video.muted=true;sfuAttachments.set(k,{track:pub.track,node:t.video})}
+    }catch(err){sfuMediaError(err)}
+   }
+  }catch(err){sfuMediaError(err)}
+ }
 }
 function renderPlans(plans){const a=$('meet-schedule-list');a.replaceChildren();const localTime=n=>{const d=new Date(n);return new Date(n-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};
  for(const p of plans){const c=el('article',undefined,'meet-room');c.append(el('h3',p.title),el('p',date(p.starts)+' ~ '+date(p.ends),'muted'),el('span',p.mode.toUpperCase()+' · '+(p.room?'개설됨':p.ends<Date.now()?'기한 종료':'예약')));
