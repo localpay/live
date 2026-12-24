@@ -56,6 +56,13 @@ export class Meetings{
   rt.members.set(m.id,m);if(admitted)this.enterprise?.admit(r,m);await this.audit('meeting:join:'+r.id);return {member:m.id,admitted}
  }
  roster(rt,admitted){return [...rt.members.values()].filter(m=>m.admitted===admitted).map(m=>({id:m.id,name:m.name,host:m.host,audioConnected:m.audioConnected,hostMuted:m.hostMuted,reaction:m.reaction&&m.reaction.until>this.now()?m.reaction:null,...m.state}))}
+ // Admission control must remain responsive even while the media transport is negotiating.
+ // Read-only with respect to the signaling queue/cursor; the member heartbeat is renewed.
+ admission(s,key,rid,mid){
+  const [r,rt,m]=this.member(s,key,rid,mid);
+  if(!m.admitted||!this.isHost(r,s))fail(403,'회의 주최자 권한 필요');
+  return {room:{id:r.id,hostControl:true},admitted:true,waiting:this.roster(rt,false)};
+ }
  poll(s,key,rid,mid,since=0){
   const [r,rt,m]=this.member(s,key,rid,mid);if(!Number.isSafeInteger(since)||since<0||since>m.seq||since<m.ack)fail(409,'신호 순서 오류');
   m.ack=since;m.events=m.events.filter(x=>x.seq>since);

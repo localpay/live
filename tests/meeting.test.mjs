@@ -48,9 +48,16 @@ test('meeting HTTP authorization, department/site constraints, chat isolation, l
  const room=await post('/api/meetings',ac,{channel:'procurement',title:'권한 회의',lobby:true}),baseRoom='/api/meetings/'+room.id;
  assert.equal((await (await req('/api/meetings','GET',oc)).json()).length,0);assert.equal((await req(baseRoom+'/join','POST',oc,{})).status,404);
  const ah=await post(baseRoom+'/join',ac,{}),ep=await post(baseRoom+'/join',ec,{});assert(!ep.admitted);
+ const admission=await (await req(baseRoom+'/admission?member='+ah.member,'GET',ac)).json();
+ assert.equal(admission.room.hostControl,true);assert.equal(admission.admitted,true);
+ assert.deepEqual(admission.waiting.map(({id,name})=>({id,name})),[{id:ep.member,name:'직원'}]);
+ assert.equal((await req(baseRoom+'/admission?member='+ep.member,'GET',ec)).status,403);
+ assert.equal((await req(baseRoom+'/admission?member='+ah.member,'GET',ec)).status,410);
+ assert.equal((await req(baseRoom+'/admission','POST',ac,{member:ah.member})).status,405);
  assert.equal((await req(baseRoom+'/chat','POST',ec,{member:ep.member,text:'대기실 차단'})).status,403);
  assert.equal((await req(baseRoom+'/manage','POST',ec,{action:'admit',target:ep.member})).status,403);
  await post(baseRoom+'/manage',ac,{action:'admit',target:ep.member});
+ assert.deepEqual((await(await req(baseRoom+'/admission?member='+ah.member,'GET',ac)).json()).waiting,[]);
  await post(baseRoom+'/chat',ec,{member:ep.member,text:'<script>문자열</script>'});
  const poll=await(await req(baseRoom+'/poll?member='+ah.member,'GET',ac)).json();assert.equal(poll.chat[0].text,'<script>문자열</script>');assert.equal(poll.peers.length,2);
  assert.equal((await req(baseRoom+'/poll?member='+ah.member,'GET',ec)).status,410);

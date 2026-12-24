@@ -138,11 +138,12 @@ const handler=async(req,res)=>{
         }
         if(p==='/api/meetings'&&method==='GET')return json(res,200,meetings.list(s));
         if(p==='/api/meetings'&&method==='POST')return json(res,201,await meetings.create(s,await body(req)));
-        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|signal|chat|state|leave|manage|credential|audio|reaction|enterprise)$/.exec(p);
+        const m=/^\/api\/meetings\/([a-f0-9]{24})\/(join|poll|admission|signal|chat|state|leave|manage|credential|audio|reaction|enterprise)$/.exec(p);
         if(!m)return json(res,404,{error:'회의 API 없음'});
         const [,rid,action]=m,key=cookie(req);
+        if(action==='admission'&&method==='GET')return json(res,200,meetings.admission(s,key,rid,u.searchParams.get('member')));
         if(action==='poll'&&method==='GET'){const d=meetings.poll(s,key,rid,u.searchParams.get('member'),Number(u.searchParams.get('since')||0));return json(res,200,{...d,recording:egress.list(rid).some(x=>['starting','active','stopping','unknown'].includes(x.status))});}
-        if(method!=='POST'||action==='poll')return json(res,405,{error:'요청 방식 오류'});
+        if(method!=='POST'||action==='poll'||action==='admission')return json(res,405,{error:'요청 방식 오류'});
         if(action==='join')return json(res,200,await meetings.join(s,key,rid));
         const b=await body(req,action==='signal'?65536:8192);
         if(action==='enterprise')return json(res,200,await enterprise.actions(s,key,rid,b));

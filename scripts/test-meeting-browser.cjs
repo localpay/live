@@ -1,6 +1,6 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {spawn}=require('child_process');const {mkdtempSync,rmSync,writeFileSync}=require('fs');const {tmpdir}=require('os');const {join}=require('path');const {randomBytes}=require('crypto');const assert=require('assert/strict');
-(async()=>{let s,b,lk;const dir=mkdtempSync(join(tmpdir(),'kse-meet-'));const admin=randomBytes(24).toString('hex'),viewer=randomBytes(24).toString('hex'),employee=randomBytes(24).toString('hex'),employee2=randomBytes(24).toString('hex');const base='http://127.0.0.1:18785';const errors=[];
+(async()=>{let s,b,lk;const dir=mkdtempSync(join(tmpdir(),'kse-meet-'));const admin=randomBytes(24).toString('hex'),viewer=randomBytes(24).toString('hex'),employee=randomBytes(24).toString('hex'),employee2=randomBytes(24).toString('hex');const base='http://127.0.0.1:18785';const errors=[],admissionResponses=new WeakMap();
 try{
  const sfuMode=!!process.env.LIVEKIT_BIN;const sfuEnv={MEETING_SFU_ENABLED:'false'};
  if(sfuMode){const lkSecret=randomBytes(24).toString('hex');const config=join(dir,'livekit.yaml');writeFileSync(config,JSON.stringify({port:17880,bind_addresses:['127.0.0.1'],rtc:{tcp_port:17881,udp_port:17882,use_external_ip:false,node_ip:'127.0.0.1'},keys:{'kse-ci':lkSecret},logging:{level:'warn'}}),{mode:0o600});
@@ -10,18 +10,30 @@ try{
  }
  s=spawn(process.execPath,['apps/api/server.mjs'],{env:{...process.env,...sfuEnv,ADMIN_LOGIN_NUMBER:'12345678',ADMIN_PASSWORD:admin,VIEWER_PASSWORD:viewer,ENGINE_SECRET:randomBytes(24).toString('hex'),PORT:'18785',AUTH_PORT:'18786',DATA_DIR:dir,ENABLE_TEST_PATTERN:'true',MIN_FREE_MB:'10'},stdio:['ignore','pipe','inherit']});s.stdout.resume();
  await new Promise(r=>setTimeout(r,900));b=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||undefined,headless:true,args:[...JSON.parse(process.env.CHROMIUM_EXTRA_ARGS||'[]'),'--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required','--disable-dev-shm-usage','--disable-features=WebRtcHideLocalIpsWithMdns','--allow-loopback-in-peer-connection','--force-webrtc-ip-handling-policy=default']});
- async function context(){const c=await b.newContext({viewport:{width:1440,height:900},permissions:['camera','microphone']});const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{const Orig=window.RTCPeerConnection;window.__pcs=[];window.RTCPeerConnection=class extends Orig{constructor(...args){super(...args);window.__pcs.push(this)}}});await p.goto(base);return p}
+ async function context(){const c=await b.newContext({viewport:{width:1440,height:900},permissions:['camera','microphone']});const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('response',async r=>{if(!new URL(r.url()).pathname.endsWith('/admission'))return;try{const d=await r.json();admissionResponses.set(p,{status:r.status(),waiting:d.waiting?.length,hostControl:d.room?.hostControl,error:d.error})}catch{admissionResponses.set(p,{status:r.status()})}});await p.addInitScript(()=>{const Orig=window.RTCPeerConnection;window.__pcs=[];window.RTCPeerConnection=class extends Orig{constructor(...args){super(...args);window.__pcs.push(this)}}});await p.goto(base);return p}
  async function login(p,pw,who='admin',id=''){if(who==='admin'){await p.goto(base+'/admin/');await p.locator('#username').fill('12345678');await p.locator('#password').fill(pw);await p.locator('#login-form button').click();await p.locator('#console').waitFor({state:'visible'})}else{await p.locator('#kl-login-toggle').click();await p.locator('#kl-username').fill(id);await p.locator('#kl-password').fill(pw);await p.locator('#kl-login-form button').click();await p.locator('#meeting-surface').waitFor({state:'visible'})}}
  // Exercise the same visible approval controls as a real host. No force click,
  // direct admission API, or skipped assertion.
- async function approveGuest(host,guest,name){
+ async function enterGuest(p){
+  const [response]=await Promise.all([p.waitForResponse(r=>/^\/api\/meetings\/[a-f0-9]{24}\/join$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),p.locator('#kl-prejoin-enter').click()]);
+  assert.equal(response.status(),200,'guest join must succeed');
+  const j=await response.json();assert.equal(j.admitted,false);assert.match(j.member,/^[a-f0-9]{24}$/);
+  return {member:j.member,room:new URL(response.url()).pathname.split('/')[3]};
+ }
+ async function approveGuest(host,guest,joined,name){
   await guest.locator('#meet-wait').waitFor({state:'visible'});
   assert(!await guest.locator('#meet-active').isVisible(),'guest must remain in the waiting room');
   try{
-   const row=host.locator('#meet-waiting .meet-person').filter({has:host.getByText(name,{exact:true})});
-   // Wait for the actual server-driven row first; any automatic panel opening
-   // triggered by the same poll has completed by the time we inspect the toggle.
-   await row.waitFor({state:'attached',timeout:20000});
+   // Verify the authenticated host actually receives the pending ID; then
+   // require the corresponding visible approval control (not a direct API call).
+   const response=await host.waitForResponse(async r=>{
+    if(new URL(r.url()).pathname!=='/api/meetings/'+joined.room+'/admission'||!r.ok())return false;
+    const d=await r.json();return d.waiting?.some(x=>x.id===joined.member);
+   },{timeout:20000});
+   const d=await response.json();assert.equal(d.waiting.find(x=>x.id===joined.member).name,name);
+   const row=host.locator('#meet-waiting [data-waiting-id="'+joined.member+'"]');
+   await row.waitFor({state:'attached',timeout:10000});
+   assert.equal(await row.locator('b').textContent(),name);
    const toggle=host.locator('#meet-side-toggle');
    if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
    await host.locator('#kl-panel-people').waitFor({state:'visible'});
@@ -32,14 +44,15 @@ try{
    console.log('Waiting room admission UI verified:',name);
   }catch(err){
    for(const [label,p] of [['host',host],['guest',guest]])console.error('Admission UI diagnostics',label,await p.evaluate(()=>{const get=id=>document.getElementById(id),visible=id=>!!get(id)?.getClientRects().length;return {status:get('meet-status')?.textContent,retryReason:get('meet-status')?.title,error:get('meet-error')?.textContent,active:visible('meet-active'),waiting:visible('meet-wait'),panel:visible('kl-panel-people'),panelExpanded:get('meet-side-toggle')?.getAttribute('aria-expanded'),waitingBox:visible('meet-waiting-box'),waitingRows:get('meet-waiting')?.children.length}}).catch(()=>({closed:true})));
+   console.error('Host admission API diagnostics',admissionResponses.get(host)||'no response');
    throw err;
   }
  }
  const a=await context();await login(a,admin);const result=await a.evaluate(async({employee,employee2})=>{for(const [id,name,pw] of [['emp01','조달 직원',employee],['emp02','교육 직원',employee2]]){const r=await fetch('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json','X-Komsco-Request':'1'},body:JSON.stringify({id,name,password:pw,enabled:true,department:'조달관리부',site:'본사'})});if(!r.ok)throw Error(await r.text())}return true},{employee,employee2});assert(result);
  await a.goto(base);await a.locator('#meeting-surface').waitFor({state:'visible'});await a.locator('#kl-test').click();await a.locator('#meet-test-camera').click();await a.waitForFunction(()=>document.getElementById('meet-test-video').videoWidth>0,{}, {polling:200});await a.locator('#meet-device-close').click();assert(await a.evaluate(()=>document.getElementById('meet-test-video').srcObject===null));console.log('Prejoin camera preview and cleanup passed');await a.locator('#meet-channel option').first().waitFor({state:'attached'});await a.locator('#meet-title').fill('조달관리부 화상회의');if(sfuMode)await a.locator('#meet-mode').selectOption('sfu');await a.locator('#meet-create-form button').click();await a.locator('#meet-active').waitFor({state:'visible'});
- const e=await context();await e.setViewportSize({width:390,height:844});assert(await e.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));const code=(await a.locator('#meet-room-code').textContent()).match(/\d{11}/)[0];await e.locator('#kl-room-code').fill(code);await e.locator('#kl-join-form button').click();await e.locator('#kl-username').fill('emp01');await e.locator('#kl-password').fill(employee);await e.locator('#kl-login-form button').click();await e.locator('#kl-prejoin').waitFor();await e.locator('#kl-preview-toggle').click();await e.waitForFunction(()=>document.getElementById('kl-preview-video').videoWidth>0,{}, {polling:200});await e.locator('#kl-prejoin-enter').click();await e.locator('#meet-wait').waitFor({state:'visible'});assert(await e.evaluate(()=>document.getElementById('kl-preview-video').srcObject===null));await e.setViewportSize({width:1440,height:900});assert(!await e.locator('#meet-active').isVisible());
- await approveGuest(a,e,'조달 직원');
- const f=await context();await login(f,employee2,'employee','emp02');const rid=await a.evaluate(async()=>{const r=await fetch('/api/meetings');return (await r.json()).find(x=>!x.ended).id});await f.goto(base+'/?meeting='+rid);await f.locator('#kl-prejoin').waitFor();await f.locator('#kl-prejoin-enter').click();await f.locator('#meet-wait').waitFor();console.log('Admin login + employee login, numeric meeting code and invite prejoin verified');await approveGuest(a,f,'교육 직원');
+ const e=await context();await e.setViewportSize({width:390,height:844});assert(await e.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));const code=(await a.locator('#meet-room-code').textContent()).match(/\d{11}/)[0];await e.locator('#kl-room-code').fill(code);await e.locator('#kl-join-form button').click();await e.locator('#kl-username').fill('emp01');await e.locator('#kl-password').fill(employee);await e.locator('#kl-login-form button').click();await e.locator('#kl-prejoin').waitFor();await e.locator('#kl-preview-toggle').click();await e.waitForFunction(()=>document.getElementById('kl-preview-video').videoWidth>0,{}, {polling:200});const eJoined=await enterGuest(e);await e.locator('#meet-wait').waitFor({state:'visible'});assert(await e.evaluate(()=>document.getElementById('kl-preview-video').srcObject===null));await e.setViewportSize({width:1440,height:900});assert(!await e.locator('#meet-active').isVisible());
+ await approveGuest(a,e,eJoined,'조달 직원');
+ const f=await context();await login(f,employee2,'employee','emp02');const rid=await a.evaluate(async()=>{const r=await fetch('/api/meetings');return (await r.json()).find(x=>!x.ended).id});await f.goto(base+'/?meeting='+rid);await f.locator('#kl-prejoin').waitFor();const fJoined=await enterGuest(f);await f.locator('#meet-wait').waitFor();console.log('Admin login + employee login, numeric meeting code and invite prejoin verified');await approveGuest(a,f,fJoined,'교육 직원');
  await Promise.all([a,e,f].map(async p=>{await p.locator('#meet-cam').click();await p.locator('#meet-cam[aria-pressed=true]').waitFor();await p.locator('#meet-mic').click();await p.locator('#meet-mic[aria-pressed=true]').waitFor()}));
  if(!sfuMode){await Promise.all([a,e,f].map(p=>p.waitForFunction(()=>window.__pcs.filter(x=>x.connectionState==='connected').length===2,{}, {timeout:40000})));
  for(const p of [a,e,f])await p.waitForFunction(async()=>{const pcs=window.__pcs.filter(x=>x.connectionState==='connected');if(pcs.length!==2)return false;for(const pc of pcs){const stats=await pc.getStats();if(![...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='video'&&x.bytesReceived>1000&&x.framesDecoded>0)||![...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='audio'&&x.bytesReceived>0))return false}return true},{},{timeout:40000});
