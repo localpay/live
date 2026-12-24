@@ -18,7 +18,7 @@ test('guest joins by typed short code and the host sees the waiting guest',async
  const guest=await call('join',{room:host.room.slice(0,4).toLowerCase()+'-'+host.room.slice(4),name:'게스트'});assert.equal(guest.room,host.room);
  const seen=await call('poll',host);assert.deepEqual(seen.pending.map(p=>p.name),['게스트']);
  assert.equal((await call('join',{room:'ABCD0000'})).status,400);assert.equal((await call('join',{room:'ZZZZ2222'})).status,404);
- const {ticket}=await call('media_ticket',host).then(async r=>r.ticket?r:(await call('media_detach',host),call('media_ticket',host)));assert.equal((await call('media_resume',{ticket})).room,host.room);
+ await call('media_detach',host);const {ticket}=await call('media_ticket',host);assert.equal((await call('media_resume',{ticket})).room,host.room);
 });
 test('a code already in use is replaced instead of failing',async()=>{
  let first=null;const call=setup((url,id)=>{if(url.endsWith('/_create')&&(first===null||first===id)){first=id;return new Response('{"error":"used"}',{status:409})}});
