@@ -1,0 +1,26 @@
+/* Invitation sharing and host admission notice. */
+.share-panel{display:grid;gap:10px}
+.share-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.share-action,#dialog-content button.share-action{display:flex;align-items:center;justify-content:center;min-height:46px;padding:8px 6px;border-radius:10px;font-size:13px;font-weight:600;text-align:center;text-decoration:none;color:inherit;border:1px solid var(--line);background:var(--surface2);cursor:pointer;white-space:nowrap}
+.share-action:hover{background:var(--hover)}
+.share-action:focus-visible{outline:2px solid #9dccff;outline-offset:2px}
+.share-all{min-height:44px}
+.share-status{margin:0;min-height:18px;font-size:13px;line-height:1.5}
+#dialog-content .share-pin{display:flex;flex-direction:row;align-items:center;gap:8px}
+.share-pin input{width:auto;flex:none}
+.copy-buffer{position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px}
+.waiting-heading{margin:4px 0;font-size:13px;color:#ffd48a}
+.waiting-badge{position:absolute;top:3px;right:8px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#ffb938;color:#241600;font-size:11px;font-weight:700;line-height:19px;text-align:center}
+.in-room .toolbar #room-panel{position:relative}
+.admission-alert{position:fixed;z-index:1100;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 24px));padding:14px 16px;border:1px solid #ffb938;border-radius:14px;background:#1b2c43;color:#f2f7fd;box-shadow:0 14px 44px #000a}
+.admission-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.admission-head strong{font-size:15px;color:#ffd48a}
+.admission-head button{padding:6px 8px;font-size:12px;color:#bdcde0;white-space:nowrap}
+.admission-rows{display:grid;max-height:40dvh;overflow:auto}
+.admission-row{display:flex;align-items:center;gap:8px;padding:8px 0}
+.admission-row+.admission-row{border-top:1px solid #344b65}
+.admission-name{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
+.admission-row button,.admission-all button{min-height:42px;padding:8px 16px;border-radius:9px;font-size:14px;white-space:nowrap}
+.admission-all{padding-top:8px}.admission-all button{width:100%}
+@media(max-width:480px){.share-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#plan-list{grid-template-columns:minmax(0,1fr)}.plan-card{min-width:0}.plan-card .row{flex-wrap:wrap}.plan-card .plan-url{overflow-wrap:anywhere}
