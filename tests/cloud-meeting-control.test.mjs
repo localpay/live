@@ -34,7 +34,11 @@ test('screen publication is separate, limited to one track and respects the shar
  await f.call('policy',{...f.host,share:false});await assert.rejects(f.call('sfu_new',{...f.other,role:'screen'}),{status:403});
 });
 test('Android app: bridge methods match the page, consent is native and passwords are refused',async()=>{
- const dir='android/app/src/main/java/kr/klive/meeting/',[page,bridge,session,control,activity]=await Promise.all(['apps/web/meeting/native.js',...['Bridge','ControlSession','ControlService','MainActivity'].map(n=>dir+n+'.java')].map(f=>readFile(f,'utf8')));
+ const dir='../../../../../main/java/kr/klive/meeting/',base='android/app/src/control/java/kr/klive/meeting/',[page,bridge,session,control,activity]=await Promise.all(['apps/web/meeting/native.js',...[dir+'Bridge',dir+'ControlSession','ControlService',dir+'MainActivity'].map(n=>base+n+'.java')].map(f=>readFile(f,'utf8')));
  for(const [,name] of page.matchAll(/tell\('(\w+)'/g))assert.match(bridge,new RegExp('public void '+name+'\\('),name);
  assert.doesNotMatch(bridge,/ControlSession\.begin/);assert.match(activity,/setPositiveButton\("허용"/);assert.match(session,/if \(controller == null\) return;/);assert.match(control,/node\.isPassword\(\)/);assert.match(control,/showBadge/);
+});
+test('self-install edition declares no accessibility service; its refusal is explained',async()=>{
+ const [main,control]=await Promise.all(['main','control'].map(n=>readFile('android/app/src/'+n+'/AndroidManifest.xml','utf8')));assert.doesNotMatch(main,/ACCESSIBILITY|SMS|NOTIFICATION_LISTENER/);assert.match(control,/BIND_ACCESSIBILITY_SERVICE/);
+ const f=await room();await f.share();await f.call('control_request',{...f.host,target:f.phone.id});const {ask}=(await f.call('poll',f.phone)).control;await f.call('control_answer',{...f.phone,ask:ask.id,accept:false,reason:'unsupported'});assert.equal((await f.call('poll',f.host)).messages.at(-1).payload,'unsupported');assert(!f.r.control);
 });

@@ -19,9 +19,9 @@ final class ControlSession {
     static boolean active() { return controller != null; }
 
     static boolean begin(String name) {
-        if (ShareService.publisher() == null || ControlService.instance == null) return false;
+        if (ShareService.publisher() == null || RemoteHand.Current.hand == null) return false;
         controller = name;
-        ControlService.instance.showBadge(name);
+        RemoteHand.Current.hand.showBadge(name);
         ShareService.controllerChanged(name);
         touch();
         return true;
@@ -33,7 +33,7 @@ final class ControlSession {
     }
 
     static void input(JSONObject event) {
-        ControlService service = ControlService.instance;
+        RemoteHand service = RemoteHand.Current.hand;
         if (controller == null) return;
         if (service == null || service.locked()) { end(true); return; }
         touch();
@@ -44,7 +44,7 @@ final class ControlSession {
         if (controller == null) return;
         controller = null;
         MAIN.removeCallbacks(IDLE);
-        if (ControlService.instance != null) ControlService.instance.hideBadge();
+        if (RemoteHand.Current.hand != null) RemoteHand.Current.hand.hideBadge();
         ShareService.controllerChanged(null);
         if (tellPage) Bridge.emit("controlStopped");
     }

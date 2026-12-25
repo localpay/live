@@ -16,7 +16,7 @@ window.KLiveNative=(()=>{
  async function stop(fromApp=false){if(!active())return;const old=session;phase='idle';session=null;seq++;failures=0;clearTimeout(retry);if(!fromApp)tell('shareStop');endTarget();if(auth&&!stopping){try{if(old)await call('sfu_reset',{role:'screen',sessionId:old})}catch{}try{await api('share',{sharing:false})}catch{}schedulePoll(0)}}
  // ---------- being controlled ----------
  function endTarget(){if(target!=='idle'){target='idle';tell('controlEnd')}if(asked){asked='';tell('cancelAsk')}}
- async function answered(e){if(e.ask!==asked){if(e.accept)tell('controlEnd');return}asked='';if(e.accept)target='starting';try{await api('control_answer',{ask:e.ask,accept:!!e.accept});schedulePoll(0)}catch(x){if(e.accept){target='idle';tell('controlEnd')}error(x)}}
+ async function answered(e){if(e.ask!==asked){if(e.accept)tell('controlEnd');return}asked='';if(e.accept)target='starting';try{await api('control_answer',{ask:e.ask,accept:!!e.accept,...(e.reason?{reason:e.reason}:{})});schedulePoll(0)}catch(x){if(e.accept){target='idle';tell('controlEnd')}error(x)}}
  function input(e){if(target!=='idle')tell('input',JSON.stringify(e))}
  // ---------- controlling someone ----------
  const bar=$('control-bar');
@@ -51,5 +51,5 @@ window.KLiveNative=(()=>{
  window.onKoringRoomStart=d=>{begin?.(d);tell('setMeeting',true)};
  window.onKoringRoomEnd=d=>{if(active()){phase='idle';session=null;seq++;clearTimeout(retry);tell('shareStop')}endTarget();if(mine){mine=null;document.body.classList.remove('controlling');bar.hidden=true}tell('setMeeting',false);end?.(d)};
  tell('reset');
- return {available:!!app,get sharing(){return active()},start,stop,poll,on,input,denied:name=>W.notice(name+'님이 제어 요청을 거절했습니다.'),undelivered:isActive=>{if(isActive&&Date.now()-failedAt>3000){failedAt=Date.now();W.notice('상대 휴대폰에 조작이 전달되지 않았습니다.','상대의 네트워크가 다시 연결되면 이어집니다.',{sound:false})}},saveFile:(name,data)=>tell('saveFile',name,data)};
+ return {available:!!app,get sharing(){return active()},start,stop,poll,on,input,denied:(name,why)=>why==='unsupported'?W.notice(name+'님의 앱은 화면 공유 전용입니다.','원격 제어를 받으려면 제어용 앱이 필요합니다.',{sound:false}):W.notice(name+'님이 제어 요청을 거절했습니다.'),undelivered:isActive=>{if(isActive&&Date.now()-failedAt>3000){failedAt=Date.now();W.notice('상대 휴대폰에 조작이 전달되지 않았습니다.','상대의 네트워크가 다시 연결되면 이어집니다.',{sound:false})}},saveFile:(name,data)=>tell('saveFile',name,data)};
 })();

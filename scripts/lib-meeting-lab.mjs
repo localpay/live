@@ -25,7 +25,7 @@ const phoneApp=()=>{
   shareStop(){note('shareStop');stop()},
   async offer(s,servers){JSON.parse(servers);seq=s;pc?.close();const p=pc=new RTCPeerConnection({bundlePolicy:'max-bundle'}),t=p.addTransceiver(stream.getVideoTracks()[0],{direction:'sendonly'});p.onconnectionstatechange=()=>{if(p===pc&&['connected','failed'].includes(p.connectionState))on({type:p.connectionState,seq:s})};await p.setLocalDescription(await p.createOffer());await new Promise(r=>setTimeout(r,400));on({type:'offer',seq:s,mid:t.mid,sdp:p.localDescription.sdp})},
   answer(s,sdp){if(s===seq)pc.setRemoteDescription({type:'answer',sdp})},
-  askControl(id,name){log.asks.push(name);if(log.consent==='wait')return;log.control=log.consent==='allow';on({type:'answer',ask:id,accept:log.control})},cancelAsk(){note('cancelAsk')},controlEnd(){log.control=false},
+  askControl(id,name){log.asks.push(name);if(log.consent==='wait')return;if(log.consent==='unsupported'){on({type:'answer',ask:id,accept:false,reason:'unsupported'});return}log.control=log.consent==='allow';on({type:'answer',ask:id,accept:log.control})},cancelAsk(){note('cancelAsk')},controlEnd(){log.control=false},
   input(j){if(log.control)log.inputs.push(JSON.parse(j))},setMeeting(v){note('setMeeting',v)},shareText(t){note('shareText',t)},saveFile(n){note('saveFile',n)}};
  log.drop=()=>on({type:'failed',seq});log.userStop=()=>{stop();on({type:'stopped'})};log.userEndsControl=()=>{log.control=false;on({type:'controlStopped'})};
 };

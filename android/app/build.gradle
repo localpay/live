@@ -29,6 +29,13 @@ android {
             }
         }
     }
+    // Play Protect blocks browser and file-manager installs of any app that declares an accessibility service,
+    // so the edition people install by themselves does not contain one.
+    flavorDimensions = ['edition']
+    productFlavors {
+        share { dimension 'edition'; buildConfigField 'boolean', 'REMOTE_CONTROL', 'false' }
+        control { dimension 'edition'; buildConfigField 'boolean', 'REMOTE_CONTROL', 'true' }
+    }
     buildTypes {
         release {
             minifyEnabled false

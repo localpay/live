@@ -185,6 +185,11 @@ public final class MainActivity extends Activity {
 
     // ---------- remote control consent ----------
     void askControl(String id, String name) {
+        if (!BuildConfig.REMOTE_CONTROL) {
+            toast((name == null ? "참가자" : name) + "님이 원격 제어를 요청했습니다. 이 앱은 화면 공유 전용이라 제어할 수 없습니다.");
+            Bridge.emit("answer", "ask", id, "accept", false, "reason", "unsupported");
+            return;
+        }
         askId = id;
         askName = name == null || name.trim().isEmpty() ? "참가자" : name.trim();
         if (visible) showAsk();
@@ -210,7 +215,7 @@ public final class MainActivity extends Activity {
     private void showAsk() {
         closeDialog();
         AlertDialog.Builder b = new AlertDialog.Builder(this).setCancelable(false);
-        if (ControlService.instance != null) {
+        if (RemoteHand.Current.hand != null) {
             b.setTitle(askName + "님의 원격 제어 요청")
                     .setMessage("허용하면 상대가 이 휴대폰을 보면서 직접 누르고 글자를 입력할 수 있습니다.\n\n"
                             + "• 아는 사람의 요청인지 확인하세요. 기관이나 은행을 사칭한 요청이면 거절하세요.\n"
