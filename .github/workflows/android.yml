@@ -34,12 +34,25 @@ jobs:
           else
             echo "::warning::No permanent signing key. This APK installs, but a later build must be installed after removing this one."
           fi
-      - run: gradle -p android :app:assembleRelease --no-daemon --stacktrace "-PkliveHost=$KLIVE_HOST"
+      # Files moved to src/control in v2.7.2; an overwrite-only update leaves the old copies behind.
+      - run: rm -f android/app/src/main/java/kr/klive/meeting/ControlService.java android/app/src/main/res/xml/control_service.xml
+      - run: gradle -p android :app:assembleShareRelease :app:assembleControlRelease --no-daemon --stacktrace "-PkliveHost=$KLIVE_HOST"
       - run: |
-          mkdir out && cp android/app/build/outputs/apk/release/app-release.apk out/K-LIVE.apk
-          sha256sum out/K-LIVE.apk
+          mkdir out
+          cp android/app/build/outputs/apk/share/release/app-share-release.apk out/K-LIVE.apk
+          cp android/app/build/outputs/apk/control/release/app-control-release.apk out/K-LIVE-Control.apk
+          sha256sum out/*.apk
+          # The self-install edition must stay free of the permission that Play Protect blocks.
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          if "$AAPT" dump xmltree --file AndroidManifest.xml out/K-LIVE.apk | grep -q BIND_ACCESSIBILITY_SERVICE; then echo "::error::K-LIVE.apk contains the accessibility service"; exit 1; fi
+          "$AAPT" dump xmltree --file AndroidManifest.xml out/K-LIVE-Control.apk | grep -q BIND_ACCESSIBILITY_SERVICE
       - uses: actions/upload-artifact@v4
         with:
           name: K-LIVE-APK
           path: out/K-LIVE.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: K-LIVE-Control-APK-USB-install
+          path: out/K-LIVE-Control.apk
           if-no-files-found: error

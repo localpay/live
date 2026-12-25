@@ -19,7 +19,27 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/cloud-meeting*.test.mjs
+      # Cloudflare may already deploy this repository by itself. In that case this manual path is not needed.
+      - name: Check how the Worker is deployed
+        id: route
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          want=$(sed -n "s/.*version:'\([0-9.]*\)'.*/\1/p" cloud-meeting/index.mjs | head -1)
+          live=$(curl -fsS --max-time 20 https://k-live.pages.dev/meeting/health | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).version' || true)
+          echo "repository: $want / live: ${live:-unknown}"
+          if [ -n "$want" ] && [ "$want" = "$live" ]; then
+            echo "::notice::회의 서버는 이미 $live 버전입니다. 추가 배포가 필요 없습니다."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::회의 서버가 아직 $want 버전이 아닙니다(현재 ${live:-확인 불가}). Cloudflare 자동 배포가 끝난 뒤 다시 실행하거나, klive-meeting-production 환경에 CLOUDFLARE_API_TOKEN 등 비밀값을 등록하세요."
+            exit 1
+          fi
       - name: Deploy Worker and synchronize Worker secrets
+        if: steps.route.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
