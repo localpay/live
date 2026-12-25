@@ -64,13 +64,15 @@ export async function lab(){
  server.on('upgrade',(req,socket)=>{const room=new URL(req.url,'http://x').searchParams.get('room');accept(env.ROOMS.get(room).object,req,socket)});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
  const relay=await browser.newContext({permissions:['camera','microphone']});sfu=await relay.newPage();await sfu.goto(url+'/meeting/health');await sfu.evaluate(emulator);await sfu.evaluate(()=>navigator.mediaDevices?.getUserMedia({audio:true}).then(s=>{window.keep=s}));
- async function user(name,{mobile=false,stalledIce=false,app=false}={}){
+ async function user(name,{mobile=false,stalledIce=false,app=false,audio='raw'}={}){
   const context=await browser.newContext({...(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1366,height:850}}),permissions:['camera','microphone','clipboard-read','clipboard-write']});
   const page=await context.newPage();page.problems=[];page.on('pageerror',e=>page.problems.push(e.message));page.on('console',m=>{if(/Content Security Policy|Refused to/.test(m.text()))page.problems.push(m.text())});
   page.on('dialog',d=>d.accept());
   // Reproduces phones whose candidate gathering never reports "complete".
   if(stalledIce)await page.addInitScript(()=>Object.defineProperty(RTCPeerConnection.prototype,'iceGatheringState',{get(){return this.localDescription?'gathering':'new'}}));
   if(mobile)await page.addInitScript(()=>{if(window.MediaDevices)delete MediaDevices.prototype.getDisplayMedia});
+  // Every fake microphone plays the same beep, which the guard rightly treats as one room; only the audio step enables it.
+  await page.addInitScript(m=>{try{if(!localStorage.getItem('klive-audio-mode'))localStorage.setItem('klive-audio-mode',m)}catch{}},audio);
   if(app)await page.addInitScript(phoneApp);
   await page.goto(url);await page.evaluate(n=>{document.getElementById('name').value=n},name);return page}
  return {browser,url,code,calls,user,close:async()=>{await browser.close();await new Promise(r=>server.close(r))}};

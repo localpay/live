@@ -8,7 +8,7 @@ const base=process.env.KLIVE_TEST_URL,code=process.env.KLIVE_TEST_CREATE_CODE;
 if(process.env.KLIVE_TEST_CONFIRM!=='RUN_20'||!base||!code){console.error('Set KLIVE_TEST_URL, KLIVE_TEST_CREATE_CODE and KLIVE_TEST_CONFIRM=RUN_20. Real SFU traffic may incur charges.');process.exit(2)}
 const url=new URL(base);if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('HTTPS origin required');
 const seconds=Math.max(60,Math.min(1800,Number(process.env.KLIVE_TEST_SECONDS)||300));
-const health=await fetch(new URL('/meeting/health',url));const config=await health.json();assert.equal(config.configured,true);assert.equal(config.version,'2.7.0');assert.equal(config.limit,20);
+const health=await fetch(new URL('/meeting/health',url));const config=await health.json();assert.equal(config.configured,true);assert.equal(config.version,'2.7.1');assert.equal(config.limit,20);
 const report={version:config.version,participants:20,durationSeconds:seconds,startedAt:new Date().toISOString(),samples:[],passed:false};
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_BIN||undefined,args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
 const contexts=[];let host;
