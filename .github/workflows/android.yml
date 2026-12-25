@@ -1,0 +1,45 @@
+name: Build K-LIVE Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: Meeting site host name
+        default: k-live.pages.dev
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KLIVE_KEYSTORE_BASE64: ${{ secrets.KLIVE_KEYSTORE_BASE64 }}
+      KLIVE_KEYSTORE_PASSWORD: ${{ secrets.KLIVE_KEYSTORE_PASSWORD }}
+      KLIVE_KEY_ALIAS: ${{ secrets.KLIVE_KEY_ALIAS }}
+      KLIVE_HOST: ${{ inputs.host }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare permanent signing key (optional)
+        run: |
+          if [ -n "$KLIVE_KEYSTORE_BASE64" ]; then
+            printf '%s' "$KLIVE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/klive.keystore"
+            echo "KLIVE_KEYSTORE=$RUNNER_TEMP/klive.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No permanent signing key. This APK installs, but a later build must be installed after removing this one."
+          fi
+      - run: gradle -p android :app:assembleRelease --no-daemon --stacktrace "-PkliveHost=$KLIVE_HOST"
+      - run: |
+          mkdir out && cp android/app/build/outputs/apk/release/app-release.apk out/K-LIVE.apk
+          sha256sum out/K-LIVE.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: K-LIVE-APK
+          path: out/K-LIVE.apk
+          if-no-files-found: error
