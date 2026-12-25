@@ -42,3 +42,18 @@
  .in-room #error{left:14px;right:14px;bottom:142px}
  .notices{left:12px;right:12px;bottom:146px;width:auto}
 }
+/* Remote control of a phone screen shared from the K-LIVE Android app. */
+#videos .tile .tile-control{position:absolute;z-index:6;left:50%;bottom:44px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:#387fdb;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 5px 18px #0008}
+.control-surface{position:absolute;inset:0;z-index:7;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.controlling #videos{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;border-color:#ffb938;padding:4px!important}
+.controlling #videos .tile:not(.controlled){display:none!important}
+.controlling .gallery-nav,.controlling .controlled .tile-pin{display:none!important}
+.controlling .pointer{z-index:8}
+.controlling .notices{top:76px;bottom:auto}
+.control-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border:1px solid #ffb938;border-radius:14px;background:#1b2c43}
+.control-bar strong{flex:1 1 180px;color:#ffd48a;font-size:13px}
+.control-keys{display:flex;gap:6px;flex:none}
+.control-bar button{min-height:40px;padding:7px 13px;border-radius:9px;background:#2a405e;color:#f2f7fd;font-size:13px;white-space:nowrap}
+.control-bar button.primary{background:#387fdb}.control-bar button.danger{background:#b23d51;color:#fff}
+#control-form{display:flex;gap:6px;flex:1 1 260px}#control-form input{flex:1;min-width:0}
+@media(max-width:620px){.control-bar{gap:7px;padding:8px}.control-bar strong{flex-basis:100%}.control-keys{flex:1 1 100%}.control-keys button{flex:1;padding:7px 4px}.controlling .dock-wrap,.controlling .top-tools{display:none}}

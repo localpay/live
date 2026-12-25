@@ -36,6 +36,7 @@ window.KLiveShare=(()=>{
   const mail=item('a','이메일',()=>{mail.href=mailLink(getInfo());say('메일 앱을 엽니다. 열리지 않으면 초대문 복사를 이용하세요.')});mail.href=mailLink(getInfo());
   const sms=item('a','문자',e=>{if(!mobile()){e.preventDefault();return copyAll('PC에서는 문자 앱을 열 수 없어 초대문을 복사했습니다. 문자 창에 붙여넣으세요.')}sms.href=smsLink(getInfo());say('문자 앱을 엽니다.')});sms.href=smsLink(getInfo());
   item('button','카카오톡',async()=>{
+   if(window.KLiveAndroid?.shareText){window.KLiveAndroid.shareText(message(getInfo()));say('공유 창을 열었습니다.');return}
    if(mobile()&&navigator.share){try{await navigator.share({text:message(getInfo())});say('공유 창을 열었습니다.');return}catch(e){if(e?.name==='AbortError'){say('공유를 취소했습니다.');return}}}
    await copyAll('초대문을 복사했습니다. 카카오톡 대화창에 붙여넣으세요.');
   });

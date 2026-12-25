@@ -1,4 +1,4 @@
-import {ApiError,random,validId,inviteCode,validCode,normalizeCode,createRoom,handle,expire,drainCleanup,pinDigest} from './room.mjs';
+import {ApiError,random,validId,inviteCode,validCode,normalizeCode,controlInput,createRoom,handle,expire,drainCleanup,pinDigest} from './room.mjs';
 const API='https://rtc.live.cloudflare.com/v1/apps/';
 const MAX_BODY=112000;
 const response=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -11,9 +11,9 @@ const internal=(s,op,d)=>s.fetch('https://internal.invalid/'+op,{method:'POST',h
 async function claim(env,binding,build){for(let i=0;i<6;i++){const code=inviteCode(),res=await internal(stub(env,binding,code),'_create',await build(code));if(res.status!==409)return {code,res}}deny('회의 코드를 발급하지 못했습니다. 다시 시도하세요.',503)}
 function checkCreate(env,d){if(!env.SFU_APP_ID||!env.SFU_APP_SECRET)deny("SFU 서버 비밀키 설정 필요",503);if(!env.KLIVE_CREATE_CODE||env.KLIVE_CREATE_CODE.length<16)deny('관리자가 회의 생성 코드를 설정해야 합니다.',503);let got=typeof d.createCode==='string'?d.createCode:'',expected=env.KLIVE_CREATE_CODE;let v=got.length^expected.length;for(let i=0;i<expected.length;i++)v|=(got.charCodeAt(i)||0)^expected.charCodeAt(i);if(v!==0)deny('회의 생성 코드 확인 필요',403)}
 function sameOrigin(req){let o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)deny('다른 출처 요청 거부',403)}
-const OPS=new Set(['join','poll','collab_poll','leave','allow','allow_many','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
+const OPS=new Set(['join','poll','collab_poll','leave','allow','allow_many','reject','kick','lock','hand','share','send','collab_start','collab_update','collab_stop','control_request','control_answer','control_stop','media_ticket','media_resume','media_detach','sfu_new','sfu_reset','sfu_publish','sfu_ready','sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','profile','media_state','policy','mute_request','breakout_config','breakout_start','breakout_stop','board']);
 export default{async fetch(req,env){try{
- const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.6.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),turn:Boolean(env.TURN_KEY_ID&&env.TURN_KEY_API_TOKEN),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
+ const u=new URL(req.url);const route=u.pathname.startsWith('/meeting/')?u.pathname.slice(8):''; if(!route)deny('회의 API 전용',404);if(route==='/health')return response({version:'2.7.0',limit:20,transport:'cloudflare-realtime-sfu',configured:Boolean(env.SFU_APP_ID&&env.SFU_APP_SECRET&&env.KLIVE_CREATE_CODE?.length>=16),turn:Boolean(env.TURN_KEY_ID&&env.TURN_KEY_API_TOKEN),missing:[!env.SFU_APP_ID&&'SFU_APP_ID',!env.SFU_APP_SECRET&&'SFU_APP_SECRET',!(env.KLIVE_CREATE_CODE?.length>=16)&&'KLIVE_CREATE_CODE (16자 이상)'].filter(Boolean)});
  if(route==='/ws'){sameOrigin(req);if(req.headers.get('upgrade')?.toLowerCase()!=='websocket')deny('WebSocket 요청 필요',426);const room=normalizeCode(u.searchParams.get('room'));if(!validCode(room))deny('잘못된 방');return stub(env,'ROOMS',room).fetch(req)}
  if(!route.startsWith('/api/'))deny('지원하지 않는 요청',404)
  if(req.method!=='POST')deny('POST 요청 필요',405);sameOrigin(req);const d=await jsonBody(req),op=route.slice(5);
@@ -59,13 +59,22 @@ export class Room {
    const polling=['poll','collab_poll','plan_live'].includes(op);
    if(!polling||expired||result?.messages?.length||Date.now()-this.lastSaved>=10000)await this.save();
    await this.schedule();
-   const mediaPrivate=['sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','sfu_publish'].includes(op)||(['sfu_new','sfu_reset'].includes(op)&&d.role!=='pub');
+   const mediaPrivate=['sfu_subscribe','sfu_unsubscribe','sfu_layer','sfu_answer','sfu_publish'].includes(op)||(['sfu_new','sfu_reset'].includes(op)&&!['pub','screen'].includes(d.role));
    if(expired||(!polling&&!mediaPrivate))this.notify()
   }
   return response(result)
  }catch(e){return error(e)}})}
  async alarm(){return this.run(async()=>{this.nextAlarm=0;await this.load();if(!this.state)return;await expire(this.state,Date.now(),this.providerCall);for(const ws of this.ctx.getWebSockets()){try{const a=ws.deserializeAttachment();if(!a?.id&&Date.now()-(a?.at||0)>20000)ws.close(1008,'auth timeout')}catch{}}this.notify();await this.save();await this.schedule()})}
- async webSocketMessage(ws,msg){return this.run(async()=>{await this.load();if(typeof msg!=='string'||msg.length>2048){ws.close(1008,'invalid message');return}try{const d=JSON.parse(msg),a=ws.deserializeAttachment();if(a?.id)return;const p=this.state?.people?.[d.id];if(!p||p.token!==d.token)throw Error();for(const old of this.ctx.getWebSockets())if(old!==ws&&old.deserializeAttachment()?.id===p.id)old.close(1000,'replaced');ws.serializeAttachment({id:p.id,at:Date.now()});ws.send(JSON.stringify({type:'changed'}))}catch{ws.close(1008,'auth failed')}})}
+ // Remote-control input skips the operation queue so taps are not delayed by media negotiation.
+ async relayInput(ws,id,msg){
+  if(!this.loaded)await this.run(()=>this.load());
+  const now=Date.now();this.inputRate=this.inputRate&&now-this.inputRate.at<1000?this.inputRate:{at:now,n:0};if(++this.inputRate.n>40)return;
+  let d;try{d=JSON.parse(msg)}catch{return}if(d?.type!=='input')return;
+  const found=controlInput(this.state,id,d.e);let sent=false;
+  if(found)for(const peer of this.ctx.getWebSockets())try{if(peer.deserializeAttachment()?.id===found.to){peer.send(JSON.stringify({type:'input',e:found.event}));sent=true}}catch{}
+  if(!sent)try{ws.send(JSON.stringify({type:'input_failed',active:!!found}))}catch{}
+ }
+ async webSocketMessage(ws,msg){const known=ws.deserializeAttachment()?.id;if(known&&typeof msg==='string'&&msg.length<=2048)return this.relayInput(ws,known,msg);return this.run(async()=>{await this.load();if(typeof msg!=='string'||msg.length>2048){ws.close(1008,'invalid message');return}try{const d=JSON.parse(msg),a=ws.deserializeAttachment();if(a?.id)return;const p=this.state?.people?.[d.id];if(!p||p.token!==d.token)throw Error();for(const old of this.ctx.getWebSockets())if(old!==ws&&old.deserializeAttachment()?.id===p.id)old.close(1000,'replaced');ws.serializeAttachment({id:p.id,at:Date.now()});ws.send(JSON.stringify({type:'changed'}))}catch{ws.close(1008,'auth failed')}})}
  webSocketClose(ws,code,reason){try{ws.close(code,reason)}catch{}}
  webSocketError(ws){try{ws.close(1011,'socket error')}catch{}}
 }

@@ -4,9 +4,31 @@ import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
+import {createHash} from 'node:crypto';
 import Worker,{Room,Plan,Gate} from '../cloud-meeting/index.mjs';
 class Storage{constructor(){this.m=new Map()}async get(k){return this.m.get(k)}async put(k,v){this.m.set(k,structuredClone(v))}async deleteAll(){this.m.clear()}async setAlarm(){}async deleteAlarm(){}}
-function binding(Type,env){const m=new Map();return {idFromName:x=>x,get(id){if(!m.has(id))m.set(id,new Type({storage:new Storage(),getWebSockets:()=>[]},env));return {fetch:(url,opts)=>m.get(id).fetch(url instanceof Request?url:new Request(url,opts))}}}}
+function binding(Type,env){const m=new Map();return {idFromName:x=>x,get(id){if(!m.has(id)){const sockets=[],o=new Type({storage:new Storage(),getWebSockets:()=>[...sockets]},env);o.sockets=sockets;m.set(id,o)}return {object:m.get(id),fetch:(url,opts)=>m.get(id).fetch(url instanceof Request?url:new Request(url,opts))}}}}
+// Minimal WebSocket endpoint (small text frames) so the Room's real push and remote-control relay are exercised.
+function accept(room,req,socket){
+ socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')+'\r\n\r\n');
+ let tag={id:null,at:Date.now()},data=Buffer.alloc(0);
+ const ws={send(text){const b=Buffer.from(text),h=b.length<126?Buffer.from([129,b.length]):Buffer.from([129,126,b.length>>8,b.length&255]);socket.write(Buffer.concat([h,b]))},close(){socket.end()},serializeAttachment(v){tag=v},deserializeAttachment(){return tag}};
+ room.sockets.push(ws);socket.on('error',()=>{});socket.on('close',()=>{const i=room.sockets.indexOf(ws);if(i>=0)room.sockets.splice(i,1)});
+ socket.on('data',chunk=>{data=Buffer.concat([data,chunk]);while(data.length>=6){let n=data[1]&127,at=2;if(n===126){if(data.length<8)return;n=data.readUInt16BE(2);at=4}if(data.length<at+4+n)return;const op=data[0]&15,mask=data.subarray(at,at+4),body=Buffer.from(data.subarray(at+4,at+4+n));data=data.subarray(at+4+n);for(let i=0;i<n;i++)body[i]^=mask[i%4];if(op===8)socket.end();else if(op===1)room.webSocketMessage(ws,body.toString())}})
+}
+// Stands in for the Android app: same bridge methods and events, with a real peer connection and a drawn "phone screen".
+const phoneApp=()=>{
+ const log=window.appLog={inputs:[],asks:[],calls:[],consent:'allow',control:false};let pc,stream,timer,seq;
+ const on=e=>setTimeout(()=>window.KLiveNative.on(e),30),note=(n,...a)=>log.calls.push([n,...a]);
+ const stop=()=>{clearInterval(timer);pc?.close();pc=null;stream=null;log.control=false};
+ window.KLiveAndroid={reset(){note('reset');stop()},shareStart(){const c=document.createElement('canvas');c.width=590;c.height=1280;const x=c.getContext('2d');let n=0;timer=setInterval(()=>{x.fillStyle='#1d6';x.fillRect(0,0,590,1280);x.fillStyle='#fff';x.font='60px sans-serif';x.fillText('PHONE '+(++n),120,600)},100);stream=c.captureStream(10);on({type:'captured'})},
+  shareStop(){note('shareStop');stop()},
+  async offer(s,servers){JSON.parse(servers);seq=s;pc?.close();const p=pc=new RTCPeerConnection({bundlePolicy:'max-bundle'}),t=p.addTransceiver(stream.getVideoTracks()[0],{direction:'sendonly'});p.onconnectionstatechange=()=>{if(p===pc&&['connected','failed'].includes(p.connectionState))on({type:p.connectionState,seq:s})};await p.setLocalDescription(await p.createOffer());await new Promise(r=>setTimeout(r,400));on({type:'offer',seq:s,mid:t.mid,sdp:p.localDescription.sdp})},
+  answer(s,sdp){if(s===seq)pc.setRemoteDescription({type:'answer',sdp})},
+  askControl(id,name){log.asks.push(name);if(log.consent==='wait')return;log.control=log.consent==='allow';on({type:'answer',ask:id,accept:log.control})},cancelAsk(){note('cancelAsk')},controlEnd(){log.control=false},
+  input(j){if(log.control)log.inputs.push(JSON.parse(j))},setMeeting(v){note('setMeeting',v)},shareText(t){note('shareText',t)},saveFile(n){note('saveFile',n)}};
+ log.drop=()=>on({type:'failed',seq});log.userStop=()=>{stop();on({type:'stopped'})};log.userEndsControl=()=>{log.control=false;on({type:'controlStopped'})};
+};
 const emulator=()=>{
  const sessions=new Map();let n=0;
  const gather=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')r();else{pc.addEventListener('icegatheringstatechange',()=>pc.iceGatheringState==='complete'&&r());setTimeout(r,1500)}});
@@ -39,15 +61,17 @@ export async function lab(){
   if(url.pathname.startsWith('/meeting/api/')||url.pathname==='/meeting/health'){const chunks=[];for await(const c of req)chunks.push(c);const r=await Worker.fetch(new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})}),env);res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());return}
   const file=resolve('dist',url.pathname==='/'?'index.html':'.'+url.pathname);if(!file.startsWith(resolve('dist')+'/'))throw Error();
   const bytes=await readFile(file);res.writeHead(200,{...headers,'Content-Type':types[extname(file)]||'application/octet-stream'});res.end(bytes)}catch{res.writeHead(404);res.end()}});
+ server.on('upgrade',(req,socket)=>{const room=new URL(req.url,'http://x').searchParams.get('room');accept(env.ROOMS.get(room).object,req,socket)});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
  const relay=await browser.newContext({permissions:['camera','microphone']});sfu=await relay.newPage();await sfu.goto(url+'/meeting/health');await sfu.evaluate(emulator);await sfu.evaluate(()=>navigator.mediaDevices?.getUserMedia({audio:true}).then(s=>{window.keep=s}));
- async function user(name,{mobile=false,stalledIce=false}={}){
+ async function user(name,{mobile=false,stalledIce=false,app=false}={}){
   const context=await browser.newContext({...(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1366,height:850}}),permissions:['camera','microphone','clipboard-read','clipboard-write']});
   const page=await context.newPage();page.problems=[];page.on('pageerror',e=>page.problems.push(e.message));page.on('console',m=>{if(/Content Security Policy|Refused to/.test(m.text()))page.problems.push(m.text())});
   page.on('dialog',d=>d.accept());
   // Reproduces phones whose candidate gathering never reports "complete".
   if(stalledIce)await page.addInitScript(()=>Object.defineProperty(RTCPeerConnection.prototype,'iceGatheringState',{get(){return this.localDescription?'gathering':'new'}}));
   if(mobile)await page.addInitScript(()=>{if(window.MediaDevices)delete MediaDevices.prototype.getDisplayMedia});
+  if(app)await page.addInitScript(phoneApp);
   await page.goto(url);await page.evaluate(n=>{document.getElementById('name').value=n},name);return page}
  return {browser,url,code,calls,user,close:async()=>{await browser.close();await new Promise(r=>server.close(r))}};
 }

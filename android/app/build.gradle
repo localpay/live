@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+// Meeting site opened by the app. Override with: gradle assembleRelease -PkliveHost=meeting.example.com
+def host = (project.findProperty('kliveHost') ?: 'k-live.pages.dev').toString()
+if (!(host ==~ /[a-z0-9.-]+\.[a-z]{2,}/)) throw new GradleException('kliveHost must be a host name')
+def keystore = System.getenv('KLIVE_KEYSTORE')
+
+android {
+    namespace 'kr.klive.meeting'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'kr.klive.meeting'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        buildConfigField 'String', 'HOST', "\"${host}\""
+        manifestPlaceholders = [kliveHost: host]
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('KLIVE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KLIVE_KEY_ALIAS')
+                keyPassword System.getenv('KLIVE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies { implementation 'io.github.webrtc-sdk:android:137.7151.05' }

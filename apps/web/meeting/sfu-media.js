@@ -18,7 +18,7 @@ function selectMedia(people,self,{videoIds,highIds=[],maxVideo=MAX_VIDEO}={}){
  const remote=people.filter(p=>p.id!==self&&p.media!==false);
  const order=videoIds||[...remote].sort((a,b)=>Number(!!b.sharing)-Number(!!a.sharing)).map(p=>p.id);
  const audio=remote.flatMap(p=>(p.publications||[]).filter(t=>t.trackName==='mic').map(t=>({...t,owner:p.id,name:p.name}))).slice(0,MAX_AUDIO);
- const video=[...new Set(order)].map(id=>remote.find(p=>p.id===id)).filter(Boolean).filter(p=>p.camera!==false||p.sharing).flatMap(p=>(p.publications||[]).filter(t=>t.trackName==='camera').slice(0,1).map(t=>({...t,owner:p.id,name:p.name,rid:t.layers?.includes('q')?(p.sharing||highIds.includes(p.id)?'h':'q'):undefined}))).slice(0,Math.max(0,Math.min(MAX_VIDEO,maxVideo)));
+ const video=[...new Set(order)].map(id=>remote.find(p=>p.id===id)).filter(Boolean).filter(p=>p.camera!==false||p.sharing).flatMap(p=>[(p.publications||[]).find(t=>t.trackName==='screen')||(p.publications||[]).find(t=>t.trackName==='camera')].filter(Boolean).map(t=>({...t,owner:p.id,name:p.name,rid:t.layers?.includes('q')?(p.sharing||highIds.includes(p.id)?'h':'q'):undefined}))).slice(0,Math.max(0,Math.min(MAX_VIDEO,maxVideo)));
  return {audio,video};
 }
 const signature=(tracks)=>tracks.map(t=>key(t)+':'+(t.rid||'')).sort().join('|');
